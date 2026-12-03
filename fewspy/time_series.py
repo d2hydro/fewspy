@@ -285,6 +285,9 @@ class TimeSeriesSet:
                 series_key=series_key,
                 file_naming=file_naming,
                 include_time_series_type=include_time_series_type,
+                station_headers=(
+                    [ts.header for ts in self.time_series] if series_key == SeriesKey.LOCATION_PARAMETER else None
+                ),
             )
 
     def to_parquet(

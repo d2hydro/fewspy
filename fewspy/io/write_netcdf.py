@@ -17,6 +17,40 @@ def _datetimeindex_to_nc_time(idx: pd.DatetimeIndex, units="seconds since 1970-0
     return date2num(py_dt, units=units), units
 
 
+def _write_station_text(nc, name, dimension, strings, *, value_name):
+    if dimension == value_name:
+        dimension += "_"
+    encoded = [value.encode("utf-8") for value in strings]
+    width = max(1, max(map(len, encoded)))
+    nc.createDimension(dimension, width)
+    variable = nc.createVariable(name, "S1", ("stations", dimension))
+    variable[:] = np.array(encoded, dtype=f"S{width}").view("S1").reshape(len(strings), width)
+    return variable
+
+
+def _write_station_metadata(nc, variable, headers):
+    """Expose metadata that fits a FEWS station or parameter variable."""
+    coordinates = ["time", "station_id"]
+    station_names = [header.station_name for header in headers]
+    if "station_names" not in nc.variables and any(name is not None for name in station_names):
+        names = _write_station_text(
+            nc, "station_names", "char_leng_name", [name or "" for name in station_names], value_name=variable.name
+        )
+        names.long_name = "station name"
+
+    for name in ("x", "y", "lat", "lon", "z"):
+        values = [getattr(header, name) for header in headers]
+        # A parameter can itself be named x, for example.
+        if name not in nc.variables and any(value is not None for value in values):
+            nc.createVariable(name, "f8", ("stations",), fill_value=np.nan)[:] = np.array(values, dtype="f8")
+            coordinates.append(name)
+    variable.coordinates = " ".join(coordinates)
+
+    units = {header.units for header in headers}
+    if len(units) == 1 and None not in units:
+        variable.units = units.pop()
+
+
 def _validate_file_naming(series_key, file_naming, include_time_series_type):
     if file_naming not in ("default", "archive"):
         raise ValueError("file_naming must be 'default' or 'archive'")
@@ -125,7 +159,7 @@ def _header_groups(df, file_template, file_naming="default", include_time_series
                 header.parameter_id,
                 df.iloc[:, indices],
                 filename,
-                [headers[i].to_json() for i in indices],
+                [headers[i] for i in indices],
             )
         )
     return result
@@ -140,6 +174,8 @@ def write_netcdf(
     series_key: SeriesKey | str = SeriesKey.LOCATION_PARAMETER,
     file_naming: str = "default",
     include_time_series_type: bool = False,
+    *,
+    station_headers: list[Header] | None = None,
 ) -> None:
     """Write a pandas DataFrame to netCDF files, one per parameter_id.
 
@@ -155,10 +191,12 @@ def write_netcdf(
         global_attributes (dict(str), optional): _description_. Defaults to {"source": "fewspy"}.
         file_template (str, optional): _description_. Defaults to "{parameter_id}.nc".
         remove_dir (bool, optional): If True, removes the output directory before writing. Defaults to False.
+        station_headers: Optional FEWS headers in DataFrame column order for location_parameter mode.
     """
     series_key = SeriesKey(series_key)
     _validate_file_naming(series_key, file_naming, include_time_series_type)
-    if series_key == SeriesKey.HEADER:
+    header_mode = series_key == SeriesKey.HEADER
+    if header_mode:
         groups = _header_groups(df, file_template, file_naming, include_time_series_type)
         # Validate against existing files before changing anything.
         if not remove_dir:
@@ -166,18 +204,24 @@ def write_netcdf(
                 path = out_dir / filename
                 if path.exists():
                     with Dataset(path) as existing:
-                        if getattr(existing, "fewspy_headers", None) != json.dumps(headers):
+                        if getattr(existing, "fewspy_headers", None) != json.dumps([h.to_json() for h in headers]):
                             raise ValueError(f"Refusing to overwrite different headers in {path}")
     else:
-        groups = [
-            (
-                parameter,
-                df.loc[:, df.columns.get_level_values(1) == parameter].dropna(how="all"),
-                file_template.format(parameter_id=parameter),
-                None,
+        if station_headers is not None and [h.series_identity() for h in station_headers] != list(df.columns):
+            raise ValueError("Station headers must match the DataFrame columns in order")
+        positions_by_parameter = {}
+        for i, parameter in enumerate(df.columns.get_level_values(1)):
+            positions_by_parameter.setdefault(parameter, []).append(i)
+        groups = []
+        for parameter, positions in positions_by_parameter.items():
+            groups.append(
+                (
+                    parameter,
+                    df.iloc[:, positions].dropna(how="all"),
+                    file_template.format(parameter_id=parameter),
+                    None if station_headers is None else [station_headers[i] for i in positions],
+                )
             )
-            for parameter in set(df.columns.get_level_values(1))
-        ]
 
     # prepare output directory
     if remove_dir:
@@ -190,9 +234,9 @@ def write_netcdf(
         values = dfp.to_numpy(dtype=float)
 
         # prepare dimensions
-        location_ids = dfp.columns.get_level_values("location_id" if headers else 0).to_list()
-        strlen = max(len(s.encode("utf-8")) for s in location_ids) if headers else max(len(s) for s in location_ids)
+        location_ids = dfp.columns.get_level_values("location_id" if header_mode else 0).to_list()
         time_vals, time_units = _datetimeindex_to_nc_time(dfp.index)
+        value_name = "value" if header_mode else parameter_id
 
         # create netCDF file
         nc_file = out_dir / filename
@@ -202,7 +246,6 @@ def write_netcdf(
             # dimensions
             nc.createDimension("time", n_time)
             nc.createDimension("stations", n_stations)
-            nc.createDimension("char_leng_id", strlen)  # for station_id
 
             # variables: time
             vtime = nc.createVariable("time", "f8", ("time",))
@@ -213,25 +256,16 @@ def write_netcdf(
             vtime[:] = time_vals
 
             # variables: station
-
-            vstation = nc.createVariable("station_id", "S1", ("stations", "char_leng_id"))
+            vstation = _write_station_text(nc, "station_id", "char_leng_id", location_ids, value_name=value_name)
             vstation.long_name = "station identification code"
             vstation.cf_role = "timeseries_id"
-
-            # convert list of strings to array of characters (FEWS style)
-            arr = np.array(
-                [s.encode("utf-8") for s in location_ids] if headers else location_ids,
-                dtype=f"S{strlen}",
-            )  # fixed-length bytestrings
-            data = arr.view("S1").reshape(n_stations, strlen)
-            vstation[:, :] = data
 
             # compression and chunks
             compression_args = {"zlib": True, "complevel": 4, "shuffle": True}
             chunks = (max(1, min(max(n_time // 10, 1), n_time)), min(n_stations, 128))
 
             vval = nc.createVariable(
-                "value" if headers else parameter_id,
+                value_name,
                 "f4",
                 ("time", "stations"),
                 fill_value=np.nan,
@@ -249,7 +283,11 @@ def write_netcdf(
             for key, value in global_attributes.items():
                 setattr(nc, key, value)
 
-            if headers:
-                nc.fewspy_headers = json.dumps(headers)
+            if header_mode:
+                nc.fewspy_headers = json.dumps([header.to_json() for header in headers])
                 nc.fewspy_series_key = SeriesKey.HEADER.value
                 nc.parameter_id = parameter_id
+            elif headers is not None:
+                _write_station_metadata(nc, vval, headers)
+                # Station positions also distinguish series with identical location/parameter columns.
+                vval.fewspy_headers = json.dumps([header.to_json() for header in headers])
