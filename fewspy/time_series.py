@@ -256,18 +256,18 @@ class TimeSeriesSet:
         file_naming: Literal["default", "archive"] = "default",
         include_time_series_type: bool = False,
     ) -> None:
-        """Write fewspy.TimeSeriesSet to netCDF files, one per parameter_id.
+        """Write time series to NetCDF, grouped by the selected series key.
 
         Args:
             out_dir (Path): Directory to save NetCDF files.
             global_attributes (dict, optional): Global attributes for the NetCDF files. Defaults to {"source": "fewspy"}.
             file_template (str, optional): Template for naming the NetCDF files. Defaults to "{parameter_id}.nc".
             remove_dir (bool, optional): If True, removes the output directory before writing. Defaults to False.
-            series_key: "location_parameter" (default) or "header". Header mode
-                groups matching identities across locations and uses archive-style
-                filenames. Custom templates can use {identity}.
-            file_naming: "default" preserves existing names; "archive" uses readable
-                names and requires series_key="header".
+            series_key: "location_parameter" writes one file per parameter.
+                "header" groups matching identities across locations. Custom
+                header-mode templates can use {identity}.
+            file_naming: "default" uses the standard names for the selected key.
+                "archive" uses readable archive-style names in header mode.
             include_time_series_type: Append the full type to archive names when known.
                 Missing value_type and time_series_type are omitted from archive names.
         """

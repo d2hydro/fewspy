@@ -177,20 +177,20 @@ def write_netcdf(
     *,
     station_headers: list[Header] | None = None,
 ) -> None:
-    """Write a pandas DataFrame to netCDF files, one per parameter_id.
+    """Write reliable values to NetCDF, grouped by the selected series key.
 
     Args:
-        df (pd.DataFrame): Reliable values from TimeSeriesSet.to_df.
+        df: Reliable values from TimeSeriesSet.to_df.
         series_key: "location_parameter" (default) or "header". Header mode
             requires the full column identity and fewspy_headers metadata.
         file_naming: "default" preserves existing names; "archive" uses readable
             parameter, qualifiers, timestep, value type and module instance.
+            Missing value type and time-series type are omitted from archive names.
         include_time_series_type: Append the full type in archive mode when known.
-        Missing value_type and time_series_type are omitted from archive names.
-        out_dir (Path): Output directory.
-        global_attributes (dict(str), optional): _description_. Defaults to {"source": "fewspy"}.
-        file_template (str, optional): _description_. Defaults to "{parameter_id}.nc".
-        remove_dir (bool, optional): If True, removes the output directory before writing. Defaults to False.
+        out_dir: Output directory.
+        global_attributes: Attributes to write at dataset level.
+        file_template: Output filename template.
+        remove_dir: Remove the output directory before writing.
         station_headers: Optional FEWS headers in DataFrame column order for location_parameter mode.
     """
     series_key = SeriesKey(series_key)

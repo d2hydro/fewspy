@@ -1,0 +1,65 @@
+name: Documentation
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build MkDocs
+    runs-on: ubuntu-latest
+    outputs:
+      home_sha256: ${{ steps.site.outputs.home_sha256 }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements-docs.txt
+      - run: python -m pip install -r requirements-docs.txt
+      - run: python -m mkdocs build --strict
+      - name: Record built home page checksum
+        id: site
+        if: github.event_name == 'push'
+        run: echo "home_sha256=$(sha256sum site/index.html | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-pages-artifact@v4
+        if: github.event_name == 'push'
+        with:
+          path: site
+
+  deploy:
+    name: Publish to GitHub Pages
+    if: github.event_name == 'push'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    concurrency:
+      group: github-pages
+    steps:
+      - uses: actions/deploy-pages@v4
+        id: deployment
+      - name: Verify the published home page
+        env:
+          PAGE_URL: ${{ steps.deployment.outputs.page_url }}
+          HOME_SHA256: ${{ needs.build.outputs.home_sha256 }}
+        run: |
+          for attempt in 1 2 3 4 5; do
+            if curl --fail --silent --show-error --max-time 20 \
+                "${PAGE_URL%/}/?build=${GITHUB_SHA}" -o "$RUNNER_TEMP/fewspy-home.html" &&
+                echo "$HOME_SHA256  $RUNNER_TEMP/fewspy-home.html" | sha256sum --check; then
+              exit 0
+            fi
+            sleep 10
+          done
+          exit 1
