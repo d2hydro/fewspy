@@ -58,6 +58,10 @@ The optional certificate on `OAuth2ClientCredentialsAuth` is used only if the to
 
 For other authentication methods, use `BearerTokenAuth(token)` or `BasicAuth(username, password)`. Custom authentication methods can implement `get_headers() -> dict[str, str]`; wrappers receive only those headers and the FEWS client certificate.
 
+## Live integration tests
+
+Pull request checks run tests that need no live services. To run the live tests in GitHub Actions, open **Tests (Coverage)**, select **Run workflow**, and enable **Run the live FEWS integration tests**. To run them locally, use `pixi run pytest -m integration tests`.
+
 ## OAuth2 integration tests (optional)
 
 The OAuth2 unit tests run without real credentials because they mock the token endpoint.

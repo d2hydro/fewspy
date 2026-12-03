@@ -5,13 +5,18 @@ on:
     branches: [main]
     types: [opened, synchronize, reopened, ready_for_review]
   workflow_dispatch:
+    inputs:
+      live_fews:
+        description: Run the live FEWS integration tests
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   test-cov:
-    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft }}
+    if: ${{ !inputs.live_fews && (github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -26,7 +31,9 @@ jobs:
         run: pixi run --locked lint
 
       - name: Run tests with coverage
-        run: pixi run --environment default pytest --cov=fewspy --cov-report=term-missing --cov-report=xml:coverage.xml
+        run: >-
+          pixi run --environment default pytest -m "not integration"
+          --cov=fewspy --cov-report=term-missing --cov-report=xml:coverage.xml
 
       - name: Upload coverage to Codecov
         if: ${{ github.actor != 'dependabot[bot]' }}
@@ -37,7 +44,7 @@ jobs:
 
   package-tests:
     name: Package (Python ${{ matrix.python-version }}, ${{ matrix.dependencies }})
-    if: ${{ github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft }}
+    if: ${{ !inputs.live_fews && (github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft) }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -77,4 +84,20 @@ jobs:
 
       - name: Test installed package outside the source tree
         working-directory: ${{ runner.temp }}
-        run: python -m pytest "$GITHUB_WORKSPACE/tests"
+        run: python -m pytest -m "not integration" "$GITHUB_WORKSPACE/tests"
+
+  live-fews-tests:
+    name: Live FEWS integration tests
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.live_fews }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Pixi
+        uses: prefix-dev/setup-pixi@v0.11.3
+        with:
+          pixi-version: v0.70.1
+          cache: true
+
+      - name: Run live FEWS integration tests
+        run: pixi run --locked pytest -m integration tests

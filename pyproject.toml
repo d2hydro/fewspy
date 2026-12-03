@@ -69,7 +69,7 @@ combine-as-imports = true
 
 [tool.pytest.ini_options]
 markers = [
-    "integration: marks tests that call external services and require credentials",
+    "integration: marks tests that call external services",
 ]
 
 [tool.hatch.version]

@@ -1,15 +1,15 @@
 # %% [markdown]
 # # FEWS OAuth2 vanuit .env
-# 
+#
 # Dit notebook laadt variabelen uit `.env` (en daarna `.env.development` als fallback).
-# 
+#
 # Benodigde variabelen in je `.env`:
 # - `FEWSPY_FEWS_URL`
 # - `FEWSPY_OAUTH2_TOKEN_URL`
 # - `FEWSPY_OAUTH2_CLIENT_ID`
 # - `FEWSPY_OAUTH2_CLIENT_SECRET`
 # - `FEWSPY_OAUTH2_SCOPE`
-# 
+#
 # Optioneel:
 # - `FEWSPY_FEWS_CERT` (alleen als de FEWS-deployment expliciet mTLS vereist)
 # - `FEWSPY_FEWS_VERIFY` (`true`/`false` of pad naar CA bundle)
@@ -109,7 +109,6 @@ time_series = api.get_time_series(
 
 if time_series.empty:
     raise RuntimeError("De FEWS-request gaf geen tijdreeksen terug.")
-
 
 
 # %%

@@ -52,7 +52,6 @@ use_temp_token = os.getenv("FEWSPY_USE_TEMP_TOKEN", "false").strip().lower() in 
 missing_temp = [k for k in REQUIRED_ENV_KEYS_TEMP_TOKEN if not os.getenv(k)]
 missing_oauth = [k for k in REQUIRED_ENV_KEYS_OAUTH if not os.getenv(k)]
 missing_oauth_fews = [k for k in [*REQUIRED_ENV_KEYS_OAUTH, *REQUIRED_ENV_KEYS_FEWS] if not os.getenv(k)]
-pytestmark = [pytest.mark.integration]
 
 
 class _Response:
