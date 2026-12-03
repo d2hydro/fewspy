@@ -100,4 +100,4 @@ jobs:
           cache: true
 
       - name: Run live FEWS integration tests
-        run: pixi run --locked pytest -m integration tests
+        run: pixi run --locked pytest --live-hydrobase -m hydrobase tests

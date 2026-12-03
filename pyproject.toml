@@ -69,7 +69,9 @@ combine-as-imports = true
 
 [tool.pytest.ini_options]
 markers = [
-    "integration: marks tests that call external services",
+    "integration: marks opt-in live OAuth tests",
+    "hydrobase: marks tests that use the Hydrobase API fixture",
+    "fews_service: marks tests for a user-configured FEWS service",
 ]
 
 [tool.hatch.version]

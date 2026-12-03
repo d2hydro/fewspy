@@ -1,11 +1,10 @@
 import base64
 import json
-import os
 import time
 from datetime import datetime
-from pathlib import Path
 
 import pytest
+from config import parse_verify_setting, read_test_environment
 
 from fewspy import Api, BearerTokenAuth, OAuth2ClientCredentialsAuth
 
@@ -24,34 +23,16 @@ REQUIRED_ENV_KEYS_TEMP_TOKEN = [
 ]
 
 
-def _load_dotenv(dotenv_path: Path) -> None:
-    """Minimal .env loader for local test convenience without extra dependency."""
-    if not dotenv_path.exists():
-        return
-
-    for raw_line in dotenv_path.read_text(encoding="utf-8").splitlines():
-        line = raw_line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-
-        key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.strip().strip('"').strip("'")
-        os.environ.setdefault(key, value)
-
-
-_load_dotenv(Path.cwd() / ".env.development")
-_load_dotenv(Path.cwd() / ".env")
-
-use_temp_token = os.getenv("FEWSPY_USE_TEMP_TOKEN", "false").strip().lower() in {
+environment = read_test_environment()
+use_temp_token = environment.get("FEWSPY_USE_TEMP_TOKEN", "false").strip().lower() in {
     "1",
     "true",
     "yes",
     "on",
 }
-missing_temp = [k for k in REQUIRED_ENV_KEYS_TEMP_TOKEN if not os.getenv(k)]
-missing_oauth = [k for k in REQUIRED_ENV_KEYS_OAUTH if not os.getenv(k)]
-missing_oauth_fews = [k for k in [*REQUIRED_ENV_KEYS_OAUTH, *REQUIRED_ENV_KEYS_FEWS] if not os.getenv(k)]
+missing_temp = [k for k in REQUIRED_ENV_KEYS_TEMP_TOKEN if not environment.get(k)]
+missing_oauth = [k for k in REQUIRED_ENV_KEYS_OAUTH if not environment.get(k)]
+missing_oauth_fews = [k for k in [*REQUIRED_ENV_KEYS_OAUTH, *REQUIRED_ENV_KEYS_FEWS] if not environment.get(k)]
 
 
 class _Response:
@@ -63,15 +44,6 @@ class _Response:
 
     def json(self):
         return self._payload
-
-
-def _parse_verify_setting(raw_value: str):
-    raw = raw_value.strip()
-    if raw.lower() in {"1", "true", "yes", "on"}:
-        return True
-    if raw.lower() in {"0", "false", "no", "off"}:
-        return False
-    return raw
 
 
 def _assert_temp_token_claims_not_expired(access_token: str):
@@ -93,13 +65,13 @@ def _assert_temp_token_claims_not_expired(access_token: str):
         pytest.fail("FEWSPY_ACCESS_TOKEN is expired based on JWT exp claim.")
 
 
-def _oauth_auth(verify):
+def _oauth_auth(verify, settings):
     return OAuth2ClientCredentialsAuth(
-        token_url=os.environ["FEWSPY_OAUTH2_TOKEN_URL"],
-        client_id=os.environ["FEWSPY_OAUTH2_CLIENT_ID"],
-        client_secret=os.environ["FEWSPY_OAUTH2_CLIENT_SECRET"],
-        scope=os.environ["FEWSPY_OAUTH2_SCOPE"],
-        cert=os.getenv("FEWSPY_OAUTH2_CERT"),
+        token_url=settings["FEWSPY_OAUTH2_TOKEN_URL"],
+        client_id=settings["FEWSPY_OAUTH2_CLIENT_ID"],
+        client_secret=settings["FEWSPY_OAUTH2_CLIENT_SECRET"],
+        scope=settings["FEWSPY_OAUTH2_SCOPE"],
+        cert=settings.get("FEWSPY_OAUTH2_CERT"),
         verify=verify,
     )
 
@@ -112,7 +84,7 @@ def test_request_oauth_access_token_does_not_print_credentials(monkeypatch, caps
     response = _Response({"access_token": access_token, "expires_in": 3600})
     monkeypatch.setattr("fewspy.auth.requests.post", lambda *args, **kwargs: response)
 
-    assert _oauth_auth(verify=True).get_access_token() == access_token
+    assert _oauth_auth(verify=True, settings=read_test_environment()).get_access_token() == access_token
     captured = capsys.readouterr()
     assert captured.out == ""
     assert captured.err == ""
@@ -128,8 +100,8 @@ def test_request_oauth_access_token_does_not_print_credentials(monkeypatch, caps
     reason="Missing OAuth env vars: " + ", ".join(missing_oauth),
 )
 def test_oauth2_can_request_access_token():
-    verify = _parse_verify_setting(os.getenv("FEWSPY_OAUTH2_VERIFY", "true"))
-    access_token = _oauth_auth(verify=verify).get_access_token()
+    verify = parse_verify_setting(environment.get("FEWSPY_OAUTH2_VERIFY", "true"))
+    access_token = _oauth_auth(verify=verify, settings=environment).get_access_token()
 
     assert isinstance(access_token, str)
     assert len(access_token) > 20
@@ -145,12 +117,12 @@ def test_oauth2_can_request_access_token():
     reason="Missing OAuth or FEWS env vars: " + ", ".join(missing_oauth_fews),
 )
 def test_oauth2_token_can_call_fews_filters():
-    oauth_verify = _parse_verify_setting(os.getenv("FEWSPY_OAUTH2_VERIFY", "true"))
-    fews_verify = _parse_verify_setting(os.getenv("FEWSPY_FEWS_VERIFY", "true"))
+    oauth_verify = parse_verify_setting(environment.get("FEWSPY_OAUTH2_VERIFY", "true"))
+    fews_verify = parse_verify_setting(environment.get("FEWSPY_FEWS_VERIFY", "true"))
     api = Api(
-        url=os.environ["FEWSPY_FEWS_URL"],
-        auth=_oauth_auth(verify=oauth_verify),
-        cert=os.getenv("FEWSPY_FEWS_CERT"),
+        url=environment["FEWSPY_FEWS_URL"],
+        auth=_oauth_auth(verify=oauth_verify, settings=environment),
+        cert=environment.get("FEWSPY_FEWS_CERT"),
         ssl_verify=fews_verify,
         validate_endpoint=False,
     )
@@ -168,14 +140,14 @@ def test_oauth2_token_can_call_fews_filters():
     reason="Missing temp-token env vars: " + ", ".join(missing_temp),
 )
 def test_temp_token_can_call_fews_timeseries_with_example_params():
-    verify = _parse_verify_setting(os.getenv("FEWSPY_FEWS_VERIFY", "true"))
-    fews_url = os.environ["FEWSPY_FEWS_URL"]
-    access_token = os.environ["FEWSPY_ACCESS_TOKEN"]
+    verify = parse_verify_setting(environment.get("FEWSPY_FEWS_VERIFY", "true"))
+    fews_url = environment["FEWSPY_FEWS_URL"]
+    access_token = environment["FEWSPY_ACCESS_TOKEN"]
     _assert_temp_token_claims_not_expired(access_token)
     api = Api(
         url=fews_url,
         auth=BearerTokenAuth(access_token),
-        cert=os.getenv("FEWSPY_FEWS_CERT"),
+        cert=environment.get("FEWSPY_FEWS_CERT"),
         ssl_verify=verify,
         validate_endpoint=False,
     )

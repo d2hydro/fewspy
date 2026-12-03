@@ -37,6 +37,69 @@ request timeout/TLS behavior, XML parsing, read-only public mutable defaults,
 legacy event-loop exception handling, and trusted pickle fixtures. These behaviors
 are deliberately not changed as part of adopting linting.
 
+## Hydrobase integration tests
+
+Run `pixi run tests` for the offline suite. It exercises the local HTTP
+server and Python client with synthetic responses in regular CI and release
+checks. To include the assertions against real Hydrobase reference data, use a
+local recording:
+
+```console
+pixi run pytest tests --hydrobase-snapshot .tmp/hydrobase-current
+```
+
+Add `-m hydrobase` to run only the original Hydrobase cases.
+
+Run the same Hydrobase cases live with
+`pixi run pytest tests --live-hydrobase -m hydrobase`. In GitHub Actions, the
+**Tests (Coverage)** workflow has an optional **Run the live FEWS integration
+tests** dispatch.
+
+### Refresh the Hydrobase recording
+
+From the repository root, capture into a new directory and compare the results
+with the previous recording:
+
+```console
+pixi run python tests/hydrobase_replay.py record .tmp/hydrobase-new
+pixi run python tests/hydrobase_replay.py compare .tmp/hydrobase-current .tmp/hydrobase-new
+pixi run pytest tests --hydrobase-snapshot .tmp/hydrobase-new -m hydrobase
+```
+
+Replace `.tmp/hydrobase-current` with the previous recording's directory.
+The recorder uses the request selections in `tests/hydrobase/requests.json`.
+It saves untouched response bodies, HTTP headers, and an index containing the
+source URLs, capture timestamps, statuses and SHA-256 checksums. Compare
+statuses, headers and checksums before using the refreshed recording.
+Keep recordings under the Git-ignored `.tmp/` directory while redistribution
+rights for measurements and metadata are unconfirmed. Record the applicable
+licence and attribution before publishing fixtures.
+
+## Test your own FEWS service
+
+Set `FEWSPY_FEWS_URL` in `.env` or `.env.development` using
+[`.env.development.example`](https://github.com/d2hydro/fewspy/blob/main/.env.development.example). Process
+environment variables take precedence, followed by `.env.development` and
+`.env`.
+
+For OAuth2, set `FEWSPY_OAUTH2_TOKEN_URL`, `FEWSPY_OAUTH2_CLIENT_ID`,
+`FEWSPY_OAUTH2_CLIENT_SECRET` and `FEWSPY_OAUTH2_SCOPE`. For HTTP Basic, set
+`FEWSPY_FEWS_USERNAME` and `FEWSPY_FEWS_PASSWORD`. To use an existing bearer
+token, set `FEWSPY_USE_TEMP_TOKEN=true` and `FEWSPY_ACCESS_TOKEN`. Set the
+variables for your authentication method. The bearer switch takes precedence
+over Basic, and Basic takes precedence over OAuth2. The example file also
+lists the TLS options.
+
+```console
+pixi run pytest tests --live-fews -m fews_service
+```
+
+The metadata test checks the response types and fields for the time zone,
+filters, parameters, locations and qualifiers. To check serial and parallel
+time-series retrieval, configure a location, parameter and ISO 8601 start and
+end time with known data. Add a filter or qualifier if your service requires
+one. The assertions use the configured identifiers.
+
 ## Package dependency validation
 
 The dependency audit found that the previous metadata allowed Pydantic 1 even
@@ -62,8 +125,7 @@ not had their oldest compatible versions established.
 virtual environment on every supported Python version, runs `pip check`, and runs
 the test suite outside the checkout so it imports the installed package. An extra
 Python 3.10 job tests the Pydantic 2.0 minimum; this is
-not a minimum-version test of the entire dependency graph. Some tests contact the
-public FEWS service and therefore require network access and service availability.
+not a minimum-version test of the entire dependency graph.
 
 The Pixi development/test environment uses Python 3.14 on Windows and Linux.
 Run `pixi run tests` and `pixi run build` to test and build in that environment.
