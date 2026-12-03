@@ -3,6 +3,13 @@
 `Api` takes the service root URL. The [authentication guide](../manuals/authentication.md)
 shows how to connect to a protected service.
 
+## Parallel retrieval
+
+On `main`, `Api.get_time_series()` with `parallel=True` retains every returned
+PI JSON series, including series with different qualifiers for the same location
+and parameter. PyPI `2026.12.0` can drop series in this case. Use the default
+serial retrieval or [install from Git](../manuals/installation.md#install-from-git).
+
 ::: fewspy.Api
 
 ## Authentication

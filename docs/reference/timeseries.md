@@ -5,6 +5,8 @@
 `to_df()` combines reliable values into columns keyed by location and parameter
 by default. Use `SeriesKey.HEADER` (or `"header"`) to keep series distinct when
 they share a location and parameter but differ in their FEWS headers.
+See [parallel retrieval](api.md#parallel-retrieval) for the Fewspy version
+needed to retain all these series during a parallel request.
 
 ## Select series by header
 
@@ -86,10 +88,15 @@ Header mode stores complete headers with the values. Both exports use the
 reliable values from `to_df()` and leave out event flags.
 
 In the default mode, NetCDF writes one file per parameter with `{parameter_id}.nc`
-as its default name. New files preserve FEWS station headers and available
-station names, coordinates and shared units. The reader also supports older
-files with only station IDs, times and values. With no stored PI header type,
-it warns and uses `instantaneous` unless you pass `time_series_type` explicitly.
+as its default name. On `main`, new files preserve FEWS station headers and
+available station names, coordinates and shared units. The reader also supports
+older files with only station IDs, times and values. PyPI `2026.12.0` can write
+files without station headers that its own reader cannot open.
+[Install from Git](../manuals/installation.md#install-from-git) to use the current
+NetCDF reader and writer.
+
+On `main`, the reader warns and uses `instantaneous` when the file has no
+stored PI header type and you omit `time_series_type`.
 Measurement values stay numeric when their units express a duration or an
 offset from a reference date. Header-mode readers require embedded headers.
 
