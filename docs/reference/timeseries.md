@@ -10,6 +10,18 @@ See also: https://publicwiki.deltares.nl/display/FEWSDOC/Delft-Fews+Published+In
 The default remains `series_key="location_parameter"`: two DataFrame column
 levels, existing selection behavior, and one NetCDF file named `{parameter_id}.nc`.
 
+`fewspy.read_netcdf(path)` reads default-mode files, including older exports
+with only station IDs, times, and values. Missing station names, coordinates,
+and units are returned as `None`. When the file supplies no PI header type,
+the reader warns and uses `instantaneous`. Pass `time_series_type` or
+`module_instance_id` to set those header fields explicitly.
+
+`TimeSeriesSet.to_netcdf(out_dir)` saves the original FEWS headers in station
+order on the parameter variable. It also writes available station names and
+coordinates as NetCDF variables and sets the parameter's `units` attribute
+when all stations share the same units. `TimeSeriesCache` continues to read and
+select values in both series key modes.
+
 All `series_key` arguments also accept the string enum `SeriesKey`, available
 from `fewspy` and `fewspy.time_series`:
 
