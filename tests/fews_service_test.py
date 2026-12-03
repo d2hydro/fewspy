@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 import config
 import pandas as pd
 import pytest
+import requests
 from config import parse_verify_setting, read_test_environment
 from geopandas import GeoDataFrame
 
@@ -54,7 +55,7 @@ def fews_service(service_settings):
 
 
 @pytest.mark.fews_service
-def test_fews_metadata(fews_service):
+def test_fews_metadata(fews_service, monkeypatch):
     timezone_id = fews_service.get_timezone_id()
     assert isinstance(timezone_id, str)
     assert timezone_id.strip()
@@ -73,7 +74,17 @@ def test_fews_metadata(fews_service):
     assert locations.index.name == "location_id"
     assert not locations.empty
 
-    qualifiers = fews_service.get_qualifiers()
+    get = requests.get
+
+    def checked_get(*args, **kwargs):
+        response = get(*args, **kwargs)
+        assert response.status_code == 200, f"GET /qualifiers returned HTTP {response.status_code}"
+        return response
+
+    # The wrapper returns the same empty DataFrame for a valid empty response and an HTTP error.
+    with monkeypatch.context() as qualifier_request:
+        qualifier_request.setattr(requests, "get", checked_get)
+        qualifiers = fews_service.get_qualifiers()
     assert isinstance(qualifiers, pd.DataFrame)
     assert qualifiers.index.name == "id"
 
