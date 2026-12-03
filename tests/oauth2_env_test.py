@@ -1,5 +1,5 @@
 # These mocked credentials are test data, never used with a live service.
-# ruff: noqa: S105, S106
+# ruff: noqa: S105
 
 import pytest
 
@@ -46,7 +46,9 @@ def test_oauth2_from_env_keeps_a_ca_bundle_path_as_verify():
 
 def test_oauth2_from_env_names_what_is_missing():
     with pytest.raises(ValueError, match="FEWSPY_OAUTH2_CLIENT_SECRET, FEWSPY_OAUTH2_SCOPE"):
-        oauth2_from_env({k: v for k, v in ENV.items() if k not in {"FEWSPY_OAUTH2_CLIENT_SECRET", "FEWSPY_OAUTH2_SCOPE"}})
+        oauth2_from_env(
+            {k: v for k, v in ENV.items() if k not in {"FEWSPY_OAUTH2_CLIENT_SECRET", "FEWSPY_OAUTH2_SCOPE"}}
+        )
 
 
 def test_api_without_auth_takes_oauth2_from_the_environment(monkeypatch, no_oauth2_env):
