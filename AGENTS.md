@@ -2,29 +2,22 @@
 
 ## Project
 
-Fewspy is a Python client for the Delft-FEWS PI REST Web Service.
+Fewspy provides an intuitive, Python-native interface to the Delft-FEWS PI REST Web Service.
 
-Keep the library focused on providing a small, predictable Python interface to FEWS. Avoid adding application-specific logic that belongs in downstream projects.
+The [FEWS API](https://publicwiki.deltares.nl/display/FEWSDOC/FEWS+PI+REST+Web+Service) is the source of truth for terminology, operations and semantics.
+
+## Design principles
+
+- Follow FEWS terminology and Python naming conventions: `GET /filters` → `get_filters()`, `locationId` → `location_id`.
+- Prioritize intuitive, discoverable and fully typed public interfaces.
+- Keep interfaces simple and encapsulate implementation complexity.
+- Preserve FEWS semantics, metadata and time-series identity.
+- Parallel retrieval must preserve request and response semantics.
+- Keep application-specific logic outside Fewspy.
+- Preserve backwards compatibility unless explicitly agreed otherwise.
 
 ## Development
 
-* Follow the existing project structure, API patterns, naming and typing conventions.
-* Always place imports at the top of the file, after module comments and docstrings, following [PEP 8: Imports](https://peps.python.org/pep-0008/#imports). Group standard library, third-party, and local imports separately, with a blank line between groups. Resolve circular dependencies through module organization rather than imports inside functions or methods.
-* Prefer simple, explicit implementations over additional abstractions.
-* Preserve backwards compatibility of the public API unless a breaking change is explicitly requested.
-* Keep FEWS terminology and semantics intact; do not silently reinterpret FEWS concepts in the Python API.
-* Preserve FEWS time-series metadata required to distinguish series. Do not assume `locationId` + `parameterId` uniquely identifies a FEWS time series.
-* Keep asynchronous time-series retrieval asynchronous and avoid unnecessary sequential requests.
-* Do not introduce new dependencies unless they provide a clear benefit that cannot reasonably be achieved with existing dependencies.
-
-## Changes
-
-For code changes:
-
-* Add or update tests for changed behaviour.
-* Test edge cases relevant to FEWS responses and metadata.
-* Keep changes scoped to the requested functionality; avoid unrelated refactoring.
-* Update documentation when the public API or user-visible behaviour changes.
-* Before completing a change, run `pixi run lint` (pre-commit on all files), fix all reported issues, and run the relevant tests. Ruff's `PLC0415` rule rejects imports inside functions and classes; version-dependent imports at module scope remain allowed.
-
-Use the repository configuration as the source of truth for environments, dependencies, formatting, linting and test commands.
+- Test public API behaviour independently of live FEWS services.
+- Update documentation and tests when public behaviour changes.
+- Run `pixi run lint` and relevant tests before submitting changes.
