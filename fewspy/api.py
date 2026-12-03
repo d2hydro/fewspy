@@ -164,9 +164,9 @@ class Api:
         statistics. FEWS omits missing values by default.
 
         PI JSON is the default format. PI XML and PI NetCDF use serial
-        requests. Parallel PI JSON requests split by location and parameter
-        and send the same qualifier selection with each request. An explicit
-        empty ID list schedules no parallel requests.
+        requests even with `parallel=True`. Parallel PI JSON requests split by
+        location and parameter and send the same qualifier selection with each
+        request. An explicit empty ID list schedules no parallel requests.
 
         The result retains every returned series, including distinct qualifier
         headers. `series_key` is used when reading PI NetCDF. To choose
@@ -174,6 +174,8 @@ class Api:
 
         HTTP failures are logged and contribute no series. Headers with no
         events remain in the set. Serial transport and decode errors propagate.
+        A malformed PI XML response raises `lxml.etree.XMLSyntaxError` in
+        either mode.
         """
         series_key = SeriesKey(series_key)
         if parallel and (document_format != "PI_JSON" or self.document_format != "PI_JSON"):

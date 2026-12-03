@@ -12,6 +12,7 @@ import requests
 from geopandas import GeoDataFrame
 from get_timeseries_test import kwargs as time_series_selection
 from hydrobase_replay import BASE_PATH, REQUESTS, Response, request_key, serve
+from lxml.etree import XMLSyntaxError
 
 from fewspy import Api, TimeSeriesSet
 
@@ -441,6 +442,19 @@ def test_xml_time_series_over_http(monkeypatch, parallel):
         assert series.header.qualifier_id == ["observed"]
         assert series.events["value"].tolist() == [2.5]
         assert Counter(server.matched) == Counter(responses.keys())
+        server.assert_matched()
+
+
+@pytest.mark.parametrize("parallel", [False, True])
+def test_malformed_xml_time_series_raises_over_http(monkeypatch, parallel):
+    monkeypatch.delenv("FEWSPY_OAUTH2_TOKEN_URL", raising=False)
+    expected = key("timeseries-PI_XML")
+    response = Response(200, (("Content-Type", "application/xml"),), b"<TimeSeries>")
+    with serve({expected: response}) as server:
+        client = Api(server.url, validate_endpoint=False)
+        with pytest.raises(XMLSyntaxError):
+            client.get_time_series(**time_series_selection, document_format="PI_XML", parallel=parallel)
+        assert server.matched == [expected]
         server.assert_matched()
 
 
