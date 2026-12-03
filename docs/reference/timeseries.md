@@ -20,7 +20,8 @@ the reader warns and uses `instantaneous`. Pass `time_series_type` or
 order on the parameter variable. It also writes available station names and
 coordinates as NetCDF variables and sets the parameter's `units` attribute
 when all stations share the same units. `TimeSeriesCache` continues to read and
-select values in both series key modes.
+select values in both series key modes. Measurement values remain numeric
+when their units describe a duration or an offset from a reference date.
 
 All `series_key` arguments also accept the string enum `SeriesKey`, available
 from `fewspy` and `fewspy.time_series`:

@@ -271,7 +271,13 @@ class TimeSeriesCache:
             return result.to_df(series_key=SeriesKey.HEADER).loc[start_time:end_time]
 
         entry = snapshot.manifest.get_entry(filter_id=filter_id, parameter_id=parameter_id)
-        with _NETCDF_LOCK, self._open_dataset(entry.path) as dataset:
+        with _NETCDF_LOCK, xr.open_dataset(entry.path, engine="netcdf4", decode_cf=False, cache=False) as raw:
+            # Keep the parameter numeric while CF decoding handles timestamps, fill values and scaling.
+            parameter = raw.variables.get(parameter_id)
+            units = parameter.attrs.pop("units", None) if parameter is not None else None
+            dataset = xr.decode_cf(raw)
+            if units is not None:
+                dataset[parameter_id].attrs["units"] = units
             return self._read_location_parameter(dataset, parameter_id, start_time, end_time, location_ids)
 
     def _read_location_parameter(self, dataset, parameter_id, start_time, end_time, location_ids):

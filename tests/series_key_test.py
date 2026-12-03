@@ -129,6 +129,65 @@ def test_read_existing_default_netcdf(data_dir):
 
 
 @pytest.fixture
+def netcdf_series():
+    index = pd.date_range("2025-01-01", periods=2, freq="h", name="datetime")
+    header = Header(
+        type="instantaneous",
+        location_id="A",
+        parameter_id="P",
+        time_step={"unit": "hour", "multiplier": 1},
+        start_date=index[0].to_pydatetime(),
+        end_date=index[-1].to_pydatetime(),
+    )
+    return TimeSeries(header=header, events=pd.DataFrame({"value": [1.0, 2.0]}, index=index))
+
+
+@pytest.mark.parametrize("units", ["seconds since 2000-01-01 00:00:00", "seconds"])
+def test_netcdf_time_units_keep_values_numeric(tmp_path, netcdf_series, units):
+    netcdf_series.header.units = units
+    directory = tmp_path / "filter"
+    TimeSeriesSet(time_series=[netcdf_series]).to_netcdf(directory)
+
+    path = directory / "P.nc"
+    expected = netcdf_series.events["value"]
+    with Dataset(path) as dataset:
+        assert dataset["P"].units == units
+        assert dataset["P"][:, 0].tolist() == expected.tolist()
+
+    [restored] = read_netcdf(path).time_series
+    assert restored.header.units == units
+    assert pd.api.types.is_numeric_dtype(restored.events["value"])
+    pd.testing.assert_series_equal(restored.events["value"], expected, check_dtype=False, check_freq=False)
+
+    manifest = Manifest(current_cache="20250101T000000", files=[FieldEndtry.from_file(path)])
+    with TimeSeriesCache(manifest) as cache:
+        cached = cache.get_time_series("filter", "P", location_ids=["A"])[("A", "P")]
+    assert pd.api.types.is_numeric_dtype(cached)
+    assert cached.tolist() == expected.tolist()
+    assert cached.index.tolist() == expected.index.tolist()
+
+
+@pytest.mark.parametrize("parameter_id", ["char_leng_name", "char_leng_id"])
+def test_netcdf_parameter_id_can_match_station_text_dimension(tmp_path, netcdf_series, parameter_id):
+    netcdf_series.header.parameter_id = parameter_id
+    netcdf_series.header.station_name = "Peilpunt A"
+    TimeSeriesSet(time_series=[netcdf_series]).to_netcdf(tmp_path)
+
+    path = tmp_path / f"{parameter_id}.nc"
+    expected = netcdf_series.events["value"]
+    with Dataset(path) as dataset:
+        assert parameter_id not in dataset.dimensions
+        assert dataset[parameter_id].dimensions == ("time", "stations")
+        assert dataset[parameter_id][:, 0].tolist() == expected.tolist()
+        assert dataset["station_names"][0].compressed().tobytes().decode("utf-8") == "Peilpunt A"
+
+    [restored] = read_netcdf(path).time_series
+    assert restored.header.parameter_id == parameter_id
+    assert restored.header.station_name == "Peilpunt A"
+    pd.testing.assert_series_equal(restored.events["value"], expected, check_dtype=False, check_freq=False)
+
+
+@pytest.fixture
 def header_series():
 
     base = {

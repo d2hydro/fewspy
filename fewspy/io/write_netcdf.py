@@ -17,7 +17,9 @@ def _datetimeindex_to_nc_time(idx: pd.DatetimeIndex, units="seconds since 1970-0
     return date2num(py_dt, units=units), units
 
 
-def _write_station_text(nc, name, dimension, strings):
+def _write_station_text(nc, name, dimension, strings, *, value_name):
+    if dimension == value_name:
+        dimension += "_"
     encoded = [value.encode("utf-8") for value in strings]
     width = max(1, max(map(len, encoded)))
     nc.createDimension(dimension, width)
@@ -31,7 +33,9 @@ def _write_station_metadata(nc, variable, headers):
     coordinates = ["time", "station_id"]
     station_names = [header.station_name for header in headers]
     if "station_names" not in nc.variables and any(name is not None for name in station_names):
-        names = _write_station_text(nc, "station_names", "char_leng_name", [name or "" for name in station_names])
+        names = _write_station_text(
+            nc, "station_names", "char_leng_name", [name or "" for name in station_names], value_name=variable.name
+        )
         names.long_name = "station name"
 
     for name in ("x", "y", "lat", "lon", "z"):
@@ -232,6 +236,7 @@ def write_netcdf(
         # prepare dimensions
         location_ids = dfp.columns.get_level_values("location_id" if header_mode else 0).to_list()
         time_vals, time_units = _datetimeindex_to_nc_time(dfp.index)
+        value_name = "value" if header_mode else parameter_id
 
         # create netCDF file
         nc_file = out_dir / filename
@@ -251,7 +256,7 @@ def write_netcdf(
             vtime[:] = time_vals
 
             # variables: station
-            vstation = _write_station_text(nc, "station_id", "char_leng_id", location_ids)
+            vstation = _write_station_text(nc, "station_id", "char_leng_id", location_ids, value_name=value_name)
             vstation.long_name = "station identification code"
             vstation.cf_role = "timeseries_id"
 
@@ -260,7 +265,7 @@ def write_netcdf(
             chunks = (max(1, min(max(n_time // 10, 1), n_time)), min(n_stations, 128))
 
             vval = nc.createVariable(
-                "value" if header_mode else parameter_id,
+                value_name,
                 "f4",
                 ("time", "stations"),
                 fill_value=np.nan,
