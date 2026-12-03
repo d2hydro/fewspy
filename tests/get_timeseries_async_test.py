@@ -14,16 +14,20 @@ QUALIFIER_IDS = ["productie"]
 def test_parallel_requests_preserve_asyncio_tasks(monkeypatch, data_dir, nested):
     """Requests must overlap and remain visible to aiohttp's task tracking."""
     wrapper = importlib.import_module("fewspy.wrappers.get_time_series_async")
-    payload = (data_dir / "pi_time_series.json").read_text()
+    payload = json.loads((data_dir / "pi_time_series.json").read_text())
     started = []
     ready = asyncio.Event()
 
     class Response:
+        def __init__(self, location_id):
+            series = payload["timeSeries"][0]
+            self.series = {**series, "header": {**series["header"], "locationId": location_id}}
+
         def raise_for_status(self):
             pass
 
         async def json(self):
-            return json.loads(payload)
+            return {**payload, "timeSeries": [self.series]}
 
     class Session:
         def __init__(self, **kwargs):
@@ -39,11 +43,12 @@ def test_parallel_requests_preserve_asyncio_tasks(monkeypatch, data_dir, nested)
             task = asyncio.current_task()
             assert task is not None
             assert task in asyncio.all_tasks()
-            started.append(kwargs["params"]["locationIds"][0])
+            location_id = kwargs["params"]["locationIds"][0]
+            started.append(location_id)
             if len(started) == 2:
                 ready.set()
             await asyncio.wait_for(ready.wait(), timeout=5)
-            return Response()
+            return Response(location_id)
 
     monkeypatch.setattr(wrapper.aiohttp, "ClientSession", Session)
 
@@ -66,6 +71,7 @@ def test_parallel_requests_preserve_asyncio_tasks(monkeypatch, data_dir, nested)
     result = asyncio.run(retrieve_nested()) if nested else retrieve()
     assert sorted(started) == ["one", "two"]
     assert len(result) == 2
+    assert set(result.location_ids) == {"one", "two"}
 
 
 def test_async_request_loads_ca_bundle(monkeypatch):

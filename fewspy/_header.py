@@ -16,9 +16,10 @@ from typing_extensions import TypedDict
 
 from fewspy.utils.conversions import camel_to_snake_case, dict_to_datetime
 
-DATETIME_KEYS = ["start_date", "end_date"]
-FLOAT_KEYS = ["miss_val", "lat", "lon", "x", "y", "z"]
+DATETIME_KEYS = ["start_date", "end_date", "first_value_time", "last_value_time"]
+FLOAT_KEYS = ["miss_val", "lat", "lon", "x", "y", "z", "min_value", "max_value"]
 STRING_KEYS = ["module_instance_id"]
+STATISTICS_KEYS = ["first_value_time", "last_value_time", "min_value", "max_value", "value_count"]
 HEADER_KEY_FIELDS = [
     "module_instance_id",
     "value_type",
@@ -92,6 +93,11 @@ class Header:
     qualifier_id: list[str] | None = None
     value_type: str | None = None
     time_series_type: str | None = None
+    first_value_time: datetime | None = None
+    last_value_time: datetime | None = None
+    min_value: float | None = None
+    max_value: float | None = None
+    value_count: int | None = None
 
     def series_identity(self, series_key: SeriesKey | str = SeriesKey.LOCATION_PARAMETER) -> tuple:
         """Hashable FEWS identity; nested fields use unambiguous canonical JSON.
@@ -113,7 +119,11 @@ class Header:
         )
 
     def to_json(self):
-        return json.dumps(asdict(self), default=lambda value: value.isoformat())
+        header = asdict(self)
+        for key in STATISTICS_KEYS:
+            if header[key] is None:
+                del header[key]
+        return json.dumps(header, default=lambda value: value.isoformat())
 
     @classmethod
     def from_json(cls, value):
@@ -140,6 +150,8 @@ class Header:
 
         def _convert_kv(k: str, v) -> dict:
             k = camel_to_snake_case(k)
+            if k in STATISTICS_KEYS and v is None:
+                return k, None
             if k in DATETIME_KEYS:
                 v = dict_to_datetime(v)
             elif k in FLOAT_KEYS:
@@ -154,7 +166,8 @@ class Header:
         return cls(**{i[0]: i[1] for i in args})
 
     def to_row(self):
-        flat = self.__dict__.copy()
+        # Keep the legacy Parquet sidecar columns stable.
+        flat = {key: value for key, value in self.__dict__.items() if key not in STATISTICS_KEYS}
         for key in ("value_type", "time_series_type"):
             if flat.get(key) is None:
                 flat.pop(key, None)

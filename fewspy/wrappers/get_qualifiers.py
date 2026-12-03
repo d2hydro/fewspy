@@ -5,6 +5,7 @@ import pandas as pd
 import requests
 
 from ..utils.timer import Timer
+from ._request import resolve_headers
 
 NS = "{http://www.wldelft.nl/fews/PI}"
 LOGGER = logging.getLogger(__name__)
@@ -42,36 +43,24 @@ def _element_to_tuple(qualifier_element: ElementTree.Element) -> tuple:
 def get_qualifiers(
     url: str,
     verify: bool | str = False,
-    logger=LOGGER,
+    logger: logging.Logger | logging.LoggerAdapter = LOGGER,
     cert: str | tuple[str, str] | None = None,
-    http_headers: dict | None = None,
-    headers: dict | None = None,
+    http_headers: dict[str, str] | None = None,
+    headers: dict[str, str] | None = None,
 ) -> pd.DataFrame:
-    """
-    Get FEWS qualifiers as Pandas DataFrame
+    """Read PI XML qualifiers from a `/qualifiers` URL.
 
-    Args:
-        url (str): url Delft-FEWS PI REST WebService.
-        E.g. http://localhost:8080/FewsWebServices/rest/fewspiservice/v1/qualifiers
-        verify (bool, optional): passed to requests.get verify parameter.
-        Defaults to False.
-        logger (logging.Logger, optional): Logger to pass logging to. By
-        default, a new logger will ge created.
+    The frame is indexed by `id` with `name` and `group_id` columns. An empty
+    qualifier list or a non-200 response returns an empty frame.
 
-    Returns
-    -------
-        df (pandas.DataFrame): Pandas dataframe with index "id" and columns
-        "name" and "group_id".
-
+    `verify` accepts a boolean or CA bundle path. `cert` accepts a client
+    certificate path or a certificate/key pair. Supply either `http_headers`
+    or its alias `headers`.
     """
     # do the request
     timer = Timer(logger)
-    if (http_headers is not None) and (headers is not None):
-        raise ValueError("Use either http_headers or headers, not both")
-    if http_headers is None:
-        http_headers = headers
+    http_headers = resolve_headers(http_headers, headers)
     response = requests.get(url, verify=verify, cert=cert, headers=http_headers)  # noqa: S113 - Preserve existing request timeout/TLS behavior.
-    # Preserve the existing qualifier endpoint's TLS behavior.
     timer.report("Qualifiers request")
 
     # parse the response

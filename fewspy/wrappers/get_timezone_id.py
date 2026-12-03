@@ -4,6 +4,7 @@ import requests
 
 from ..utils.timer import Timer
 from ..utils.transformations import parameters_to_fews
+from ._request import resolve_headers
 
 LOGGER = logging.getLogger(__name__)
 
@@ -13,35 +14,24 @@ def get_timezone_id(
     filter_id: str | None = None,
     document_format: str = "PI_JSON",
     verify: bool | str = False,
-    logger=LOGGER,
+    logger: logging.Logger | logging.LoggerAdapter = LOGGER,
     cert: str | tuple[str, str] | None = None,
-    http_headers: dict | None = None,
-    headers: dict | None = None,
+    http_headers: dict[str, str] | None = None,
+    headers: dict[str, str] | None = None,
 ) -> str:
-    """
-    Get FEWS timezone id
+    """Get the response text from a `/timezoneid` URL.
 
-    Args:
-        url (str): url Delft-FEWS PI REST WebService.
-        E.g. http://localhost:8080/FewsWebServices/rest/fewspiservice/v1/timezoneid
-        filter_id (str): the FEWS id of the filter to pass as request parameter
-        document_format (str): request document format to return. Defaults to PI_JSON.
-        verify (bool, optional): passed to requests.get verify parameter.
-        Defaults to False.
-        logger (logging.Logger, optional): Logger to pass logging to. By
-        default, a logger will ge created.
+    The wrapper forwards the legacy `filter_id` and `document_format` options.
+    An empty HTTP 200 response returns an empty string. A non-200 response
+    raises `UnboundLocalError` after logging the response.
 
-    Returns
-    -------
-        str: timezone string, e.g. GMT+01:00 expressing a GMT + 1 hour offset
-
+    `verify` accepts a boolean or CA bundle path. `cert` accepts a client
+    certificate path or a certificate/key pair. Supply either `http_headers`
+    or its alias `headers`.
     """
     # do the request
     timer = Timer(logger)
-    if (http_headers is not None) and (headers is not None):
-        raise ValueError("Use either http_headers or headers, not both")
-    if http_headers is None:
-        http_headers = headers
+    http_headers = resolve_headers(http_headers, headers)
     parameters = parameters_to_fews(locals())
     response = requests.get(  # noqa: S113 - Preserve the existing unlimited request timeout.
         url,
