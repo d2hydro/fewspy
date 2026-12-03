@@ -142,7 +142,7 @@ def netcdf_series():
     return TimeSeries(header=header, events=pd.DataFrame({"value": [1.0, 2.0]}, index=index))
 
 
-@pytest.mark.parametrize("units", ["seconds since 2000-01-01 00:00:00", "seconds"])
+@pytest.mark.parametrize("units", ["seconds since 2000-01-01 00:00:00", "seconds", "months since 2000-01-01"])
 def test_netcdf_time_units_keep_values_numeric(tmp_path, netcdf_series, units):
     netcdf_series.header.units = units
     directory = tmp_path / "filter"
@@ -162,9 +162,31 @@ def test_netcdf_time_units_keep_values_numeric(tmp_path, netcdf_series, units):
     manifest = Manifest(current_cache="20250101T000000", files=[FieldEndtry.from_file(path)])
     with TimeSeriesCache(manifest) as cache:
         cached = cache.get_time_series("filter", "P", location_ids=["A"])[("A", "P")]
+        common_time_axis = cache.common_time_axis
     assert pd.api.types.is_numeric_dtype(cached)
     assert cached.tolist() == expected.tolist()
     assert cached.index.tolist() == expected.index.tolist()
+    assert common_time_axis.tolist() == expected.index.tolist()
+
+
+def test_cache_time_units_preserve_scaling_and_missing_values(tmp_path, netcdf_series):
+    netcdf_series.header.units = "months since 2000-01-01"
+    directory = tmp_path / "filter"
+    TimeSeriesSet(time_series=[netcdf_series]).to_netcdf(directory)
+
+    path = directory / "P.nc"
+    with Dataset(path, "a") as dataset:
+        parameter = dataset["P"]
+        parameter[1, 0] = -999.0
+        parameter.missing_value = -999.0
+        parameter.scale_factor = 2.0
+        parameter.add_offset = 3.0
+
+    manifest = Manifest(current_cache="20250101T000000", files=[FieldEndtry.from_file(path)])
+    with TimeSeriesCache(manifest) as cache:
+        cached = cache.get_time_series("filter", "P", location_ids=["A"])[("A", "P")]
+    assert cached.iloc[0] == 5.0
+    assert isnan(cached.iloc[1])
 
 
 @pytest.mark.parametrize("parameter_id", ["char_leng_name", "char_leng_id"])

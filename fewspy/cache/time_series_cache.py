@@ -1,5 +1,7 @@
 import threading
 from collections import OrderedDict
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -53,8 +55,29 @@ class TimeSeriesCache:
         self.last_manifest_mtime = last_manifest_mtime
 
     @staticmethod
-    def _open_dataset(path):
-        return xr.open_dataset(path, engine="netcdf4", decode_times=True, mask_and_scale=True, cache=False)
+    @contextmanager
+    def _open_dataset(path: Path) -> Iterator[xr.Dataset]:
+        """Decode coordinates and packed values while keeping the parameter numeric."""
+        with xr.open_dataset(path, engine="netcdf4", decode_cf=False, cache=False) as raw:
+            if raw.attrs.get("fewspy_series_key") == SeriesKey.HEADER.value:
+                parameter_names = ("value",)
+            else:
+                # The default cache routes by file name. Custom exports can use the routing attribute.
+                parameter_names = (path.stem, raw.attrs.get("parameter_id"))
+            parameter_name = next(
+                (
+                    name
+                    for name in parameter_names
+                    if isinstance(name, str) and name in raw.variables and raw.variables[name].ndim >= 2
+                ),
+                None,
+            )
+            # Only the parameter's units are hidden from CF time decoding.
+            units = raw[parameter_name].attrs.pop("units", None) if parameter_name is not None else None
+            dataset = xr.decode_cf(raw)
+            if units is not None:
+                dataset[parameter_name].attrs["units"] = units
+            yield dataset
 
     def _prepare_snapshot(self, manifest: Manifest) -> _Snapshot:
         """Capture routing attributes; defer content decoding until a file is used."""
@@ -271,13 +294,7 @@ class TimeSeriesCache:
             return result.to_df(series_key=SeriesKey.HEADER).loc[start_time:end_time]
 
         entry = snapshot.manifest.get_entry(filter_id=filter_id, parameter_id=parameter_id)
-        with _NETCDF_LOCK, xr.open_dataset(entry.path, engine="netcdf4", decode_cf=False, cache=False) as raw:
-            # Keep the parameter numeric while CF decoding handles timestamps, fill values and scaling.
-            parameter = raw.variables.get(parameter_id)
-            units = parameter.attrs.pop("units", None) if parameter is not None else None
-            dataset = xr.decode_cf(raw)
-            if units is not None:
-                dataset[parameter_id].attrs["units"] = units
+        with _NETCDF_LOCK, self._open_dataset(entry.path) as dataset:
             return self._read_location_parameter(dataset, parameter_id, start_time, end_time, location_ids)
 
     def _read_location_parameter(self, dataset, parameter_id, start_time, end_time, location_ids):

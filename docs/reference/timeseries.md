@@ -157,7 +157,8 @@ later, on their first read rather than at construction or refresh. A successful
 refresh can therefore be followed by a content error when a new file is read;
 that read raises instead of returning partial data or falling back to an old
 generation. `common_time_axis` still opens and decodes all files on demand,
-and is recomputed after successful refresh.
+and is recomputed after successful refresh. It decodes the time coordinate
+independently of the measurement units.
 
 Concurrent cache reads and `refresh_if_changed()` are supported within a
 process. Native NetCDF access is serialized across cache instances. Each read
