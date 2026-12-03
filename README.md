@@ -60,9 +60,9 @@ An application that creates `Api(url)` without `auth` can be configured by envir
 
 For other authentication methods, use `BearerTokenAuth(token)` or `BasicAuth(username, password)`. Custom authentication methods can implement `get_headers() -> dict[str, str]`; wrappers receive only those headers and the FEWS client certificate.
 
-## Live integration tests
+## Integration tests
 
-Pull request checks run tests that need no live services. To run the live tests in GitHub Actions, open **Tests (Coverage)**, select **Run workflow**, and enable **Run the live FEWS integration tests**. To run them locally, use `pixi run pytest -m integration tests`.
+Regular checks use local HTTP replay. See the [contributor guide](docs/manuals/contribute.md#hydrobase-integration-tests) for the reference recording and the explicit live Hydrobase command.
 
 ## OAuth2 integration tests (optional)
 
@@ -87,7 +87,7 @@ If you want to run a real OAuth2 integration test against a FEWS endpoint:
 4. Run:
 
 ```
-pixi run pytest tests/oauth2_integration_test.py -q
+pixi run pytest --live-oauth tests/oauth2_integration_test.py -q
 ```
 
 If variables are missing, this integration test is skipped automatically.
@@ -102,7 +102,7 @@ When `FEWSPY_USE_TEMP_TOKEN=true`, OAuth token retrieval tests are skipped and t
 To run only the temporary-token timeseries test (using the example parameters):
 
 ```
-pixi run pytest tests/oauth2_integration_test.py -q -k temp_token
+pixi run pytest --live-oauth tests/oauth2_integration_test.py -q -k temp_token
 ```
 Pip installs all required dependencies automatically.
 
