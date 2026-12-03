@@ -140,3 +140,6 @@ tests/hhnk/*
 
 # .tmp dirs agents sometimes fail to clean (and shouldn't be committed)
 .tmp/*
+
+# agentic review-cases
+reviewcases/*

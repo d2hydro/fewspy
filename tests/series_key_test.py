@@ -3,7 +3,9 @@ import importlib
 import json
 import zipfile
 from copy import deepcopy
+from dataclasses import replace
 from io import BytesIO
+from math import isnan
 from pathlib import Path
 
 import pandas as pd
@@ -63,6 +65,8 @@ def test_default_duplicate_columns():
 def test_default_netcdf_layout(tmp_path):
 
     series = duplicate_series()
+    series.time_series[0].header.units = "m"
+    series.time_series[1].header.units = "cm"
 
     series.to_netcdf(tmp_path)
 
@@ -74,8 +78,54 @@ def test_default_netcdf_layout(tmp_path):
         assert len(ds.dimensions["stations"]) == 2
 
         assert ds.variables[parameter].dimensions == ("time", "stations")
+        assert "units" not in ds.variables[parameter].ncattrs()
 
         assert "fewspy_headers" not in ds.ncattrs()
+
+    restored = read_netcdf(tmp_path / f"{parameter}.nc")
+    assert [ts.header.to_json() for ts in restored.time_series] == [ts.header.to_json() for ts in series.time_series]
+    pd.testing.assert_frame_equal(restored.to_df(), series.to_df(), check_dtype=False)
+
+
+def test_read_legacy_default_netcdf(tmp_path):
+    folder = tmp_path / "filter"
+    folder.mkdir()
+    path = folder / "P.nc"
+    with Dataset(path, "w", format="NETCDF4_CLASSIC") as ds:
+        ds.parameter_id = "P"
+        ds.createDimension("time", 1)
+        ds.createDimension("stations", 2)
+        ds.createDimension("char_leng_id", 1)
+        time = ds.createVariable("time", "f8", ("time",))
+        time.units = "seconds since 2024-01-01"
+        time[:] = [0]
+        ds.createVariable("station_id", "S1", ("stations", "char_leng_id"))[:] = [[b"A"], [b"B"]]
+        ds.createVariable("P", "f4", ("time", "stations"))[:] = [[1.0, 2.0]]
+
+    with pytest.warns(UserWarning, match="instantaneous"):
+        restored = read_netcdf(path)
+    assert [ts.header.location_id for ts in restored.time_series] == ["A", "B"]
+    for ts in restored.time_series:
+        assert ts.header.type == "instantaneous"
+        assert ts.header.time_step == {}
+        assert isnan(ts.header.miss_val)
+        assert all(
+            getattr(ts.header, field) is None for field in ("station_name", "x", "y", "lat", "lon", "z", "units")
+        )
+
+    manifest = Manifest(current_cache="20240101T000000", files=[FieldEndtry.from_file(path)])
+    with TimeSeriesCache(manifest) as cache:
+        cached = cache.get_time_series("filter", "P", location_ids=["B"])
+    expected = restored.to_df().loc[:, [("B", "P")]]
+    pd.testing.assert_frame_equal(cached, expected, check_dtype=False, check_index_type=False)
+
+
+def test_read_existing_default_netcdf(data_dir):
+    with pytest.warns(UserWarning, match="instantaneous"):
+        restored = read_netcdf(data_dir / "io" / "tmx_to_netcdf" / "CL.berekend.nc")
+    assert restored.parameter_ids == ["CL.berekend"]
+    assert len(restored) > 0
+    assert all(ts.header.units is None for ts in restored.time_series)
 
 
 @pytest.fixture
@@ -178,6 +228,65 @@ def test_netcdf_header_roundtrip(header_series, tmp_path, series_key):
     TimeSeriesSet(time_series=list(reversed(header_series.time_series))).to_netcdf(again, series_key=series_key)
 
     assert {p.name for p in files} == {p.name for p in again.glob("*.nc")}
+
+
+@pytest.mark.parametrize("series_key", [None, "header"], ids=["default", "header"])
+def test_netcdf_metadata_roundtrip_and_cache(header_series, tmp_path, series_key):
+    first = header_series.time_series[0]
+    first.header = replace(
+        first.header,
+        type="accumulative",
+        qualifier_id=["meting"],
+        station_name="Peilpunt IJmuiden \u2013 noord",
+        x=0.0,
+        y=491_000.0,
+        lat=52.46,
+        lon=4.57,
+        z=-1.25,
+        units="m",
+        miss_val=-999.0,
+    )
+    second = TimeSeries(
+        header=replace(first.header, location_id="L2", station_name=None, x=None, z=None),
+        events=first.events * 2,
+    )
+    second.events.iloc[0, 0] = float("nan")
+    series = TimeSeriesSet(time_series=[first, second])
+    kwargs = {} if series_key is None else {"series_key": series_key}
+    folder = tmp_path / "filter"
+
+    series.to_netcdf(folder, **kwargs)
+    [path] = folder.glob("*.nc")
+    restored = read_netcdf(path, **kwargs)
+
+    assert [ts.header.to_json() for ts in restored.time_series] == [ts.header.to_json() for ts in series.time_series]
+    pd.testing.assert_frame_equal(restored.to_df(**kwargs), series.to_df(**kwargs), check_dtype=False, check_freq=False)
+
+    manifest = Manifest(current_cache="20240101T000000", files=[FieldEndtry.from_file(path)])
+    with TimeSeriesCache(manifest) as cache:
+        cached = cache.get_time_series("filter", "P", start_time="2024-01-01T01:00", location_ids=["L2"], **kwargs)
+    expected = TimeSeriesSet(time_series=[second]).to_df(**kwargs).iloc[1:]
+    pd.testing.assert_frame_equal(cached, expected, check_dtype=False, check_freq=False, check_index_type=False)
+
+    if series_key is None:
+        with Dataset(path) as ds:
+            assert ds["P"].units == "m"
+            assert ds["station_names"][0].compressed().tobytes().decode("utf-8") == first.header.station_name
+        overridden = read_netcdf(path, time_series_type="instantaneous", module_instance_id="override")
+        assert [(ts.header.type, ts.header.module_instance_id) for ts in overridden.time_series] == [
+            ("instantaneous", "override"),
+            ("instantaneous", "override"),
+        ]
+        # A FEWS-style reader reconstructs the optional fields without embedded headers.
+        with Dataset(path, mode="r+") as ds:
+            ds["P"].delncattr("fewspy_headers")
+        restored = read_netcdf(path, time_series_type="accumulative")
+        for original, result in zip(series.time_series, restored.time_series, strict=True):
+            for field in ("station_name", "x", "y", "lat", "lon", "z", "units"):
+                assert getattr(result.header, field) == getattr(original.header, field)
+    else:
+        with pytest.raises(ValueError, match="series_key='header'"):
+            read_netcdf(path)
 
 
 @pytest.mark.parametrize("series_key", ["header", SeriesKey.HEADER])
