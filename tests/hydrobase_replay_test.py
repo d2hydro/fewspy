@@ -2,7 +2,9 @@ import gzip
 import json
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime
 from urllib.parse import parse_qsl, urlencode, urlsplit
+from xml.etree.ElementTree import ParseError
 
 import pandas as pd
 import pytest
@@ -129,6 +131,60 @@ def test_timezone_over_http(metadata_replay):
     assert key("timezone") in server.matched
 
 
+@pytest.mark.parametrize("status", [200, 503])
+def test_empty_metadata_and_http_failures(monkeypatch, status):
+    monkeypatch.delenv("FEWSPY_OAUTH2_TOKEN_URL", raising=False)
+    responses = {
+        key("filters"): json_response({"filters": []}),
+        key("parameters"): json_response({"version": "1.31"}),
+        key("locations-PI_JSON"): json_response({"locations": [], "geoDatum": "WGS 1984"}),
+        key("qualifiers"): Response(200, (("Content-Type", "application/xml"),), b"<qualifiers/>"),
+        key("timezone"): Response(200, (), b""),
+    }
+    if status == 503:
+        responses = dict.fromkeys(responses, Response(503, (), b"Unavailable"))
+
+    with serve(responses) as server:
+        client = Api(server.url, validate_endpoint=False)
+        assert client.get_filters() == []
+        parameters = client.get_parameters()
+        assert parameters.empty
+        assert parameters.index.name == "id"
+        qualifiers = client.get_qualifiers()
+        assert qualifiers.empty
+        assert qualifiers.index.name == "id"
+        assert qualifiers.columns.tolist() == ["name", "group_id"]
+        if status == 200:
+            with pytest.raises(KeyError, match="location_id"):
+                client.get_locations(document_format="PI_JSON")
+            assert client.get_timezone_id() == ""
+        else:
+            assert client.get_locations(document_format="PI_JSON") is None
+            with pytest.raises(UnboundLocalError):
+                client.get_timezone_id()
+        assert Counter(server.matched) == Counter(responses.keys())
+        server.assert_matched()
+
+
+def test_metadata_decode_errors_propagate(monkeypatch):
+    monkeypatch.delenv("FEWSPY_OAUTH2_TOKEN_URL", raising=False)
+    responses = {
+        key("parameters"): json_response({"timeSeriesParameters": []}),
+        key("filters"): Response(200, (("Content-Type", "application/json"),), b"invalid JSON"),
+        key("qualifiers"): Response(200, (("Content-Type", "application/xml"),), b"<qualifiers>"),
+    }
+    with serve(responses) as server:
+        client = Api(server.url, validate_endpoint=False)
+        with pytest.raises(KeyError, match="uses_datum"):
+            client.get_parameters()
+        with pytest.raises(requests.exceptions.JSONDecodeError):
+            client.get_filters()
+        with pytest.raises(ParseError):
+            client.get_qualifiers()
+        assert Counter(server.matched) == Counter(responses.keys())
+        server.assert_matched()
+
+
 def test_replay_preserves_status_body_and_representation_headers():
     body = gzip.compress(b'{"version":"1.31"}')
     headers = (("Content-Type", "application/json"), ("Content-Encoding", "gzip"))
@@ -213,14 +269,143 @@ def test_serial_and_parallel_client_requests_over_http(monkeypatch):
         parallel = client.get_time_series(**time_series_selection, qualifier_ids=["productie"], parallel=True)
         assert isinstance(serial, TimeSeriesSet)
         assert isinstance(parallel, TimeSeriesSet)
-        assert serial.to_df().equals(parallel.to_df())
+        default_frame = parallel.to_df()
+        assert default_frame.columns.names == ["location_id", "parameter_id"]
+        assert default_frame.columns.tolist() == [(location, parameter) for location in locations]
+        pd.testing.assert_frame_equal(serial.to_df(), default_frame)
         assert len(parallel) == 2
         assert parallel.qualifier_ids == ["productie"]
         assert Counter(server.matched) == Counter(responses.keys())
         server.assert_matched()
 
 
-def test_xml_time_series_over_http(monkeypatch):
+@pytest.mark.parametrize("only_headers", [False, True])
+def test_parallel_preserves_qualifiers_events_and_request_options(monkeypatch, only_headers):
+    monkeypatch.delenv("FEWSPY_OAUTH2_TOKEN_URL", raising=False)
+    qualifiers = ["observed", "estimated"]
+    search_time = {"date": "2022-05-01", "time": "00:00:00"}
+    series = []
+    for qualifier, value in zip(qualifiers, [2.5, 3.5], strict=True):
+        header = {
+            "type": "instantaneous",
+            "moduleInstanceId": "Measurements",
+            "locationId": "station-1",
+            "parameterId": "level",
+            "qualifierId": [qualifier],
+            "timeStep": {"unit": "nonequidistant"},
+            "startDate": search_time,
+            "endDate": search_time,
+            "units": "m",
+        }
+        part = {"header": header}
+        if only_headers:
+            header.update(
+                firstValueTime=search_time,
+                lastValueTime=search_time,
+                maxValue=str(value),
+                minValue=str(value),
+                valueCount="1",
+            )
+        else:
+            part["events"] = [{**search_time, "value": str(value), "flag": "0"}]
+        series.append(part)
+
+    options = {
+        "filter_id": "level",
+        "location_ids": ["station-1", "station-2"],
+        "parameter_ids": "level",
+        "qualifier_ids": qualifiers,
+        "start_time": datetime(2022, 5, 1),
+        "end_time": datetime(2022, 5, 2),
+        "thinning": 30,
+        "omit_missing": False,
+        "only_headers": only_headers,
+        "show_statistics": only_headers,
+    }
+    query = {
+        "filterId": "level",
+        "locationIds": ["station-1", "station-2"],
+        "parameterIds": "level",
+        "qualifierIds": qualifiers,
+        "startTime": "2022-05-01T00:00:00Z",
+        "endTime": "2022-05-02T00:00:00Z",
+        "thinning": "30",
+        "omitMissing": "False",
+        "documentFormat": "PI_JSON",
+    }
+    payload = {"version": "1.31", "timeZone": "1.0", "timeSeries": series}
+    serial_query = {**query, "onlyHeaders": str(only_headers), "showStatistics": str(only_headers)}
+    if only_headers:
+        query.update(onlyHeaders="True", showStatistics="True")
+    responses = {
+        request_key("GET", BASE_PATH + "timeseries?" + urlencode(serial_query, doseq=True)): json_response(payload),
+        request_key(
+            "GET", BASE_PATH + "timeseries?" + urlencode({**query, "locationIds": "station-1"}, doseq=True)
+        ): json_response(payload),
+        request_key(
+            "GET", BASE_PATH + "timeseries?" + urlencode({**query, "locationIds": "station-2"}, doseq=True)
+        ): json_response({**payload, "timeSeries": []}),
+    }
+    with serve(responses) as server:
+        client = Api(server.url, validate_endpoint=False)
+        serial = client.get_time_series(**options)
+        parallel = client.get_time_series(**options, parallel=True)
+        assert Counter(server.matched) == Counter(responses.keys())
+        server.assert_matched()
+
+    assert (serial.version, serial.time_zone) == (parallel.version, parallel.time_zone) == ("1.31", 1.0)
+    for result in (serial, parallel):
+        assert len(result) == 2
+        assert [ts.header.qualifier_id for ts in result.time_series] == [[qualifier] for qualifier in qualifiers]
+        assert [ts.header.units for ts in result.time_series] == ["m", "m"]
+        for ts, value in zip(result.time_series, [2.5, 3.5], strict=True):
+            if only_headers:
+                assert ts.events.empty
+                assert ts.header.first_value_time == ts.header.last_value_time == datetime(2022, 5, 1)
+                assert ts.header.min_value == ts.header.max_value == value
+                assert ts.header.value_count == 1
+            else:
+                assert ts.events["value"].tolist() == [value]
+                assert ts.events.index.tolist() == [datetime(2022, 4, 30, 23)]
+        assert result.to_df(series_key="header").columns.is_unique
+    for serial_ts, parallel_ts in zip(serial.time_series, parallel.time_series, strict=True):
+        assert serial_ts.header.to_json() == parallel_ts.header.to_json()
+        pd.testing.assert_frame_equal(serial_ts.events, parallel_ts.events)
+
+
+@pytest.mark.parametrize("status", [200, 403])
+@pytest.mark.parametrize("parallel", [False, True])
+def test_empty_and_rejected_time_series_selection(monkeypatch, status, parallel):
+    monkeypatch.delenv("FEWSPY_OAUTH2_TOKEN_URL", raising=False)
+    query = {"documentFormat": "PI_JSON", "omitMissing": "True"}
+    if not parallel:
+        query.update(onlyHeaders="False", showStatistics="False")
+    expected = request_key("GET", BASE_PATH + "timeseries?" + urlencode(query))
+    payload = json_response({"version": "1.31", "timeZone": "1.0", "timeSeries": []})
+    response = payload if status == 200 else Response(status, (), b"Forbidden")
+    with serve({expected: response}) as server:
+        client = Api(server.url, validate_endpoint=False)
+        result = client.get_time_series(filter_id=None, parallel=parallel)
+        assert isinstance(result, TimeSeriesSet)
+        assert result.empty
+        assert len(result) == 0
+        assert result.version == ("1.31" if status == 200 else None)
+        assert server.matched == [expected]
+        server.assert_matched()
+
+
+@pytest.mark.parametrize("ids", ["location_ids", "parameter_ids", "qualifier_ids"])
+def test_parallel_empty_id_list_schedules_no_requests(monkeypatch, ids):
+    monkeypatch.delenv("FEWSPY_OAUTH2_TOKEN_URL", raising=False)
+    with serve({}) as server:
+        client = Api(server.url, validate_endpoint=False)
+        assert client.get_time_series("level", parallel=True, **{ids: []}).empty
+        assert not server.matched
+        server.assert_matched()
+
+
+@pytest.mark.parametrize("parallel", [False, True])
+def test_xml_time_series_over_http(monkeypatch, parallel):
     monkeypatch.delenv("FEWSPY_OAUTH2_TOKEN_URL", raising=False)
     location = time_series_selection["location_ids"][0]
     parameter = time_series_selection["parameter_ids"][1]
@@ -244,7 +429,9 @@ def test_xml_time_series_over_http(monkeypatch):
         key("timeseries-PI_XML"): Response(200, (("Content-Type", "application/xml"),), xml.encode()),
     }
     with serve(responses) as server:
-        result = Api(server.url, ssl_verify=False).get_time_series(**time_series_selection, document_format="PI_XML")
+        result = Api(server.url, ssl_verify=False).get_time_series(
+            **time_series_selection, document_format="PI_XML", parallel=parallel
+        )
         assert isinstance(result, TimeSeriesSet)
         assert result.version == "1.31"
         assert result.time_zone == 1.0

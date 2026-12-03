@@ -12,6 +12,7 @@ from ..utils.conversions import (
 )
 from ..utils.timer import Timer
 from ..utils.transformations import parameters_to_fews
+from ._request import resolve_headers
 
 LOGGER = logging.getLogger(__name__)
 
@@ -20,38 +21,27 @@ def get_locations(
     url: str,
     filter_id: str | None = None,
     document_format: Literal["GEO_JSON", "PI_JSON"] = "GEO_JSON",
-    attributes: list = [],  # noqa: B006 - Preserve the existing read-only API default.
+    attributes: list[str] = [],  # noqa: B006 - Preserve the existing read-only API default.
     verify: bool | str = False,
-    logger=LOGGER,
+    logger: logging.Logger | logging.LoggerAdapter = LOGGER,
     remove_duplicates: bool = False,
     cert: str | tuple[str, str] | None = None,
-    http_headers: dict | None = None,
-    headers: dict | None = None,
-) -> gpd.GeoDataFrame:
-    """
-    Get FEWS qualifiers as a pandas DataFrame
+    http_headers: dict[str, str] | None = None,
+    headers: dict[str, str] | None = None,
+) -> gpd.GeoDataFrame | None:
+    """Get locations from a `/locations` URL as a GeoDataFrame indexed by `location_id`.
 
-    Args:
-        url (str): url Delft-FEWS PI REST WebService.
-        E.g. http://localhost:8080/FewsWebServices/rest/fewspiservice/v1/qualifiers
-        filter_id (str): the FEWS id of the filter to pass as request parameter
-        document_format (str): request document format to return. Defaults to PI_JSON.
-        attributes (list): if not emtpy, the location attributes to include as columns in the pandas DataFrame.
-        verify (bool, optional): passed to requests.get verify parameter.
-        Defaults to False.
-        logger (logging.Logger, optional): Logger to pass logging to. By default, a logger will ge created.
+    Select `"GEO_JSON"` (default) or `"PI_JSON"`, optionally with a FEWS filter
+    ID. Request columns by attribute ID and set `remove_duplicates=True` to keep
+    the first row for each location ID. A non-200 response returns `None`.
 
-    Returns
-    -------
-        gdf (geopandas.GeoDataFrame): geopandas GeoDataFrame with index "id". Geometry is Point(x,y) if PI_JSON is requested. It is features geometry if GEO_JSON is requested
-
+    `verify` accepts a boolean or CA bundle path. `cert` accepts a client
+    certificate path or a certificate/key pair. Supply either `http_headers`
+    or its alias `headers`.
     """
     # do the request
     timer = Timer(logger)
-    if (http_headers is not None) and (headers is not None):
-        raise ValueError("Use either http_headers or headers, not both")
-    if http_headers is None:
-        http_headers = headers
+    http_headers = resolve_headers(http_headers, headers)
     parameters = parameters_to_fews(locals())
     response = requests.get(  # noqa: S113 - Preserve the existing unlimited request timeout.
         url,
@@ -64,44 +54,27 @@ def get_locations(
 
     # parse the response
     if response.status_code == 200:
+        if document_format not in ("PI_JSON", "GEO_JSON"):
+            raise ValueError(f"Reading document_format {document_format} not implemented")
+        data = response.json()
         if document_format == "PI_JSON":
-            # convert to gdf and snake_case
-            gdf = gpd.GeoDataFrame(response.json()["locations"], geometry=gpd.GeoSeries())
-            gdf.columns = [camel_to_snake_case(i) for i in gdf.columns]
-
-            # remove duplicates
-            if remove_duplicates:
-                gdf.drop_duplicates(subset="location_id", inplace=True, ignore_index=True)
-
-            # set index
-            gdf.set_index("location_id", inplace=True)
-
-            # handle geometry and crs
-            gdf["geometry"] = xy_array_to_point(gdf[["x", "y"]].values)
-            gdf.crs = geo_datum_to_crs(response.json()["geoDatum"])
-
-        elif document_format == "GEO_JSON":
-            # read from GeoJSON
-            data = response.json()
-
-            # we read as 4326
+            gdf = gpd.GeoDataFrame(data["locations"], geometry=gpd.GeoSeries())
+        else:
             gdf = gpd.GeoDataFrame.from_features(data, crs="4326")
-            gdf.columns = [camel_to_snake_case(i) for i in gdf.columns]
-
-            # reproject if crs is provided
             if "crs" in data:
                 target_epsg = data["crs"]["properties"]["code"]
                 if target_epsg != 4326:
                     gdf = gdf.to_crs(f"EPSG:{target_epsg}")
 
-            # remove duplicates
-            if remove_duplicates:
-                gdf.drop_duplicates(subset="location_id", inplace=True, ignore_index=True)
+        gdf.columns = [camel_to_snake_case(i) for i in gdf.columns]
+        if remove_duplicates:
+            gdf.drop_duplicates(subset="location_id", inplace=True, ignore_index=True)
+        gdf.set_index("location_id", inplace=True)
 
-            # set index
-            gdf.set_index("location_id", inplace=True)
-        else:
-            raise ValueError(f"Reading document_format {document_format} not implemented")
+        if document_format == "PI_JSON":
+            gdf["geometry"] = xy_array_to_point(gdf[["x", "y"]].values)
+            gdf.crs = geo_datum_to_crs(data["geoDatum"])
+
         # handle attributes
         if attributes:
             gdf.loc[:, attributes] = attributes_to_array(gdf["attributes"].values, attributes)

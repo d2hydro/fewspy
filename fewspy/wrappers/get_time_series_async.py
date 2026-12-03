@@ -3,12 +3,13 @@ import logging
 import ssl
 import sys
 from datetime import datetime
+from itertools import product
 
 import aiohttp
-import pandas as pd
 
 from fewspy.time_series import SeriesKey, TimeSeriesSet
 from fewspy.utils.transformations import parameters_to_fews
+from fewspy.wrappers._request import resolve_headers
 
 if sys.version_info >= (3, 14):
     import nest_asyncio2 as nest_asyncio
@@ -20,34 +21,55 @@ nest_asyncio.apply()
 LOGGER = logging.getLogger(__name__)
 
 
-def __result_async_to_time_series_set(async_result, series_key: SeriesKey | str = SeriesKey.LOCATION_PARAMETER):
-    series_key = SeriesKey(series_key)
-    if series_key == SeriesKey.HEADER:
-        result = TimeSeriesSet()
-        for response in async_result:
-            if isinstance(response, dict) and "timeSeries" in response:
-                part = TimeSeriesSet.from_dict(response)
-                result.time_series.extend(part.time_series)
-                result.version = part.version
-                result.time_zone = part.time_zone
-        return result
-    time_series_set = TimeSeriesSet()
-    time_series_set_gen = (i for i in async_result if "timeSeries" if type(i) is dict)
-    time_series_set_list = [i for i in time_series_set_gen if "timeSeries" in i]
+def _combine_responses(responses: list[dict | None]) -> TimeSeriesSet:
+    result = TimeSeriesSet()
+    for response in responses:
+        if not isinstance(response, dict):
+            continue
+        part = TimeSeriesSet.from_dict(response)
+        result.time_series.extend(part.time_series)
+        if result.version is None:
+            result.version = part.version
+        if result.time_zone is None:
+            result.time_zone = part.time_zone
+    return result
 
-    version = next((i for i in time_series_set_list if "version" in i), None)
-    if version is not None:
-        time_zone = next((i for i in time_series_set_list if "timeZone" in i), None)
-        if time_zone is not None:
-            time_series = {"timeSeries": [i["timeSeries"][0] for i in time_series_set_list if "timeSeries" in i]}
-            pi_time_series = {**version, **time_zone, **time_series}
-            time_series_set = TimeSeriesSet.from_dict(pi_time_series)
-    return time_series_set
+
+def _partition_ids(ids: str | list[str] | None) -> list[str | None]:
+    if ids is None or isinstance(ids, str):
+        return [ids]
+    return list(dict.fromkeys(ids))
+
+
+def _ssl_context(verify: bool | str, cert: str | tuple[str, str] | None) -> bool | ssl.SSLContext:
+    if cert is None and not isinstance(verify, str):
+        return verify
+    if isinstance(verify, str):
+        context = ssl.create_default_context(cafile=verify)
+    else:
+        context = (
+            ssl.create_default_context() if verify else ssl._create_unverified_context()  # noqa: S323 - Honor the caller's explicit verify=False setting.
+        )
+
+    if isinstance(cert, tuple):
+        context.load_cert_chain(certfile=cert[0], keyfile=cert[1])
+    elif cert is not None:
+        context.load_cert_chain(certfile=cert)
+    return context
+
+
+def _get_loop() -> asyncio.AbstractEventLoop:
+    try:
+        return asyncio.get_event_loop()
+    except RuntimeError:
+        loop = asyncio.new_event_loop()
+        asyncio.set_event_loop(loop)
+        return loop
 
 
 def get_time_series_async(
     url: str,
-    filter_id: str,
+    filter_id: str | None,
     location_ids: str | list[str] | None = None,
     parameter_ids: str | list[str] | None = None,
     qualifier_ids: str | list[str] | None = None,
@@ -57,120 +79,68 @@ def get_time_series_async(
     document_format: str = "PI_JSON",
     omit_missing: bool = True,
     verify: bool | str = False,
-    logger=LOGGER,
+    logger: logging.Logger | logging.LoggerAdapter = LOGGER,
     series_key: SeriesKey | str = SeriesKey.LOCATION_PARAMETER,
     cert: str | tuple[str, str] | None = None,
-    http_headers: dict | None = None,
-    headers: dict | None = None,
-) -> pd.DataFrame:
-    """Retrieve FEWS time series concurrently.
+    http_headers: dict[str, str] | None = None,
+    headers: dict[str, str] | None = None,
+    *,
+    only_headers: bool = False,
+    show_statistics: bool = False,
+) -> TimeSeriesSet:
+    """Retrieve PI JSON time series concurrently from a `/timeseries` URL.
 
-    Args:
-        url (str): url Delft-FEWS PI REST WebService.
-        E.g. http://localhost:8080/FewsWebServices/rest/fewspiservice/v1/qualifiers
-        filter_id (str): the FEWS id of the filter to pass as request parameter
-        location_ids (list): list with FEWS location ids to extract timeseries from. Defaults to None.
-        parameter_ids (list): list with FEWS parameter ids to extract timeseries from. Defaults to None.
-        qualifier_ids (list): list with FEWS qualifier ids to extract timeseries from. Defaults to None.
-        start_time (datetime.datetime): datetime-object with start datetime to use in request. Defaults to None.
-        end_time (datetime.datetime): datetime-object with end datetime to use in request. Defaults to None.
-        thinning (int): integer value for thinning parameter to use in request. Defaults to None.
-        document_format (str): request document format to return. Defaults to PI_JSON.
-        omit_missing (bool): if True, no missings values will be returned. Defaults to True
-        series_key: "location_parameter" (default) or "header"; header mode
-            preserves all series returned by asynchronous requests.
-        verify (bool, optional): passed to requests.get verify parameter.
-        Defaults to False.
-        logger (logging.Logger, optional): Logger to pass logging to. By
-        default, a logger will ge created.
+    Split by location and parameter, retaining the full qualifier selection on
+    each request. An omitted ID selection stays omitted, and an explicit
+    empty ID list schedules no requests. Use UTC for search times and
+    milliseconds per pixel for thinning. Request header-only and statistics
+    responses with `only_headers` and `show_statistics`.
 
-    Returns
-    -------
-        df (pandas.DataFrame): Pandas dataframe with index "id" and columns
-        "name" and "group_id".
+    All series in successful responses are retained. The `series_key` argument
+    accepts the same values as the serial wrapper. Select DataFrame identity
+    with `TimeSeriesSet.to_df()`. HTTP, transport and JSON decode failures are
+    logged and skipped. Errors converting decoded PI series propagate.
 
+    `verify` accepts a boolean or CA bundle path. `cert` accepts a client
+    certificate path or a certificate/key pair. Supply either `http_headers`
+    or its alias `headers`.
     """
-    if (http_headers is not None) and (headers is not None):
-        raise ValueError("Use either http_headers or headers, not both")
-    if http_headers is None:
-        http_headers = headers
-
-    series_key = SeriesKey(series_key)
+    http_headers = resolve_headers(http_headers, headers)
+    SeriesKey(series_key)
     parameters = parameters_to_fews(locals(), bool_to_string=True)
-
-    def _ssl_context(verify: bool | str, cert: str | tuple[str, str] | None) -> bool | ssl.SSLContext:
-        if (cert is None) and not isinstance(verify, str):
-            return verify
-
-        if isinstance(verify, str):
-            context = ssl.create_default_context(cafile=verify)
-        else:
-            context = (
-                ssl.create_default_context() if verify else ssl._create_unverified_context()  # noqa: S323 - Honor the caller's explicit verify=False setting.
-            )
-
-        if isinstance(cert, tuple):
-            context.load_cert_chain(certfile=cert[0], keyfile=cert[1])
-        elif cert is not None:
-            context.load_cert_chain(certfile=cert)
-        return context
+    # FEWS defaults to returning events without statistics. Keep the existing
+    # query when those defaults are requested.
+    for name in ("onlyHeaders", "showStatistics"):
+        if parameters[name] == "False":
+            del parameters[name]
 
     ssl_context = _ssl_context(verify=verify, cert=cert)
 
-    def _get_loop():
-        try:
-            loop = asyncio.get_event_loop()
-        except RuntimeError:
-            loop = asyncio.new_event_loop()
-            asyncio.set_event_loop(loop)
-        loop.set_debug(True)
-        return loop
-
-    async def get_timeseries_async(location_id, parameter_id, qualifier_id, session):
-        """Get timerseries using FEWS (asynchronously)"""
+    async def fetch(session: aiohttp.ClientSession, location_id: str | None, parameter_id: str | None) -> dict | None:
         request_parameters = parameters.copy()
-        request_parameters["locationIds"] = [location_id]
-        request_parameters["parameterIds"] = [parameter_id]
-        if qualifier_id is not None:
-            request_parameters["qualifierIds"] = qualifier_id
+        if location_id is not None:
+            request_parameters["locationIds"] = [location_id]
+        if parameter_id is not None:
+            request_parameters["parameterIds"] = [parameter_id]
         try:
             response = await session.request(
                 method="GET",
                 url=url,
                 params=request_parameters,
-                ssl=ssl_context,  # TODO use verify instead of ssl_context?
+                ssl=ssl_context,
                 headers=http_headers,
             )
             response.raise_for_status()
+            return await response.json()
         except Exception as err:
-            logger.error(f"An error ocurred: {err} while executing url {url} with parameters {parameters}")
+            logger.error("FEWS WebService request %s with parameters %s failed: %s", url, request_parameters, err)
             return None
-        response_json = await response.json()
-        return response_json
 
-    async def run_program(location_id, parameter_id, qualifier_id, session):
-        """Wrapper for running program in an asynchronous manner"""
-        try:
-            response = await get_timeseries_async(location_id, parameter_id, qualifier_id, session)
-        except Exception as err:
-            logger.error(f"Exception occured: {err}")
-            response = None
-            pass
-        return response
+    async def fetch_all() -> list[dict | None]:
+        if qualifier_ids == []:
+            return []
+        selections = product(_partition_ids(location_ids), _partition_ids(parameter_ids))
+        async with aiohttp.ClientSession() as session:
+            return await asyncio.gather(*(fetch(session, location, parameter) for location, parameter in selections))
 
-    async def asynciee():
-        async with aiohttp.ClientSession(loop=loop) as session:
-            args = [(location_id, parameter_id) for location_id in location_ids for parameter_id in parameter_ids]
-            if qualifier_ids is None:
-                args = [(*i, None) for i in args]
-            else:
-                args = [(*i, qualifier_id) for i in args for qualifier_id in qualifier_ids]
-            fetch_all = [run_program(*i, session) for i in args]
-            result_async = await asyncio.gather(*fetch_all)
-            return result_async
-
-    if __name__ == "fewspy.wrappers.get_time_series_async":
-        loop = _get_loop()
-        result_async = loop.run_until_complete(asynciee())
-        time_series_set = __result_async_to_time_series_set(result_async, series_key=series_key)
-    return time_series_set
+    return _combine_responses(_get_loop().run_until_complete(fetch_all()))

@@ -47,8 +47,8 @@ def parameters_to_fews(parameters: dict, bool_to_string=False) -> dict:
 
     """
 
-    def _convert_kv(k: str, v) -> dict:
-        if k in DATETIME_KEYS:
+    def _convert_kv(k: str, v):
+        if k in DATETIME_KEYS and v is not None:
             v = datetime_to_fews_str(v)
         elif k == "attributes":
             k = "show_attributes"
@@ -60,6 +60,5 @@ def parameters_to_fews(parameters: dict, bool_to_string=False) -> dict:
 
         return k, v
 
-    args = (_convert_kv(k, v) for k, v in parameters.items() if k in API_KEYS)
-    args = (i for i in args if i[1] is not None)
-    return {i[0]: i[1] for i in args}
+    args = (_convert_kv(key, value) for key, value in parameters.items() if key in API_KEYS)
+    return {key: value for key, value in args if value is not None}

@@ -18,7 +18,6 @@ from fewspy.io.read_parquet import read_parquet
 from fewspy.io.read_xml import read_xml_from_string
 from fewspy.io.write_netcdf import write_netcdf
 from fewspy.time_series import Header, TimeSeries, TimeSeriesSet
-from fewspy.wrappers.get_time_series_async import __result_async_to_time_series_set
 
 
 @pytest.mark.parametrize("content", [b"", b"abc", b"FEWS" * 100_000], ids=["empty", "small", "multi-chunk"])
@@ -291,18 +290,6 @@ def test_zip_reads_all_header_files(header_series, tmp_path):
     restored = read_netcdf_from_content(content.getvalue(), series_key="header")
 
     assert len(restored) == len(header_series)
-
-
-@pytest.mark.parametrize("series_key", ["header", SeriesKey.HEADER])
-def test_async_response_keeps_all_headers(series_key):
-
-    source = json.loads((Path(__file__).parent / "data/pi_time_series.json").read_text())
-
-    assert len(__result_async_to_time_series_set([source])) == 1
-
-    result = __result_async_to_time_series_set([None, source], series_key=series_key)
-
-    assert len(result) == len(source["timeSeries"])
 
 
 def test_invalid_mode(header_series, tmp_path):

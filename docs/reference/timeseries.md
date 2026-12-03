@@ -79,10 +79,11 @@ without requiring a sidecar. NetCDF's low-level writer accepts DataFrames from
 Missing required fields in embedded Parquet headers raise `ValueError` naming
 the affected column and missing fields. Optional header fields remain optional.
 
-For asynchronous retrieval use
-`api.get_time_series(..., parallel=True, series_key="header")` to retain every
-series in each response. Requests remain concurrent. Pass the mode again to
-conversion methods; it is an operation argument, not persistent set state.
+Serial and parallel PI JSON retrieval retain every series in each response,
+including series with the same location and parameter and different qualifiers.
+Use `time_series_set.to_df(series_key="header")` for columns that distinguish
+those qualifiers. PI header statistics requested with `show_statistics=True`
+are available on each series header when FEWS returns them.
 Cache selection also accepts `series_key="header"` and returns all matching full
 identities across the manifest's header-mode files. Location filtering does not
 collapse series that share the same location and parameter.

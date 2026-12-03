@@ -1,18 +1,15 @@
-"""
-Module for calling the FEWS REST API.
-
-The module contains one class and methods corresponding with the FEWS PI-REST requests:
-https://publicwiki.deltares.nl/display/FEWSDOC/FEWS+PI+REST+Web+Service
-"""
+"""Python interface to the Delft-FEWS PI REST Web Service."""
 
 import logging
-from typing import Literal
+from datetime import datetime
+from typing import Any, Literal, TypedDict
 
 import pandas as pd
 import urllib3
+from geopandas import GeoDataFrame
 
 from fewspy.auth import Auth, oauth2_from_env
-from fewspy.time_series import SeriesKey
+from fewspy.time_series import SeriesKey, TimeSeriesSet
 from fewspy.utils.timer import Timer
 from fewspy.utils.url import validate_url
 from fewspy.wrappers import (
@@ -30,24 +27,34 @@ LOGGER = logging.getLogger(__name__)
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
 
 
-class Api:
-    """
-    Python API for the Deltares FEWS PI REST Web Service.
+class _RequestOptions(TypedDict):
+    url: str
+    verify: bool | str
+    cert: str | tuple[str, str] | None
+    logger: logging.Logger | logging.LoggerAdapter
+    http_headers: dict[str, str] | None
 
-    For more info on how-to work with the FEWS REST Web Service, visit the Deltares Website: https://publicwiki.deltares.nl/display/FEWSDOC/FEWS+PI+REST+Web+Service
+
+class Api:
+    """Connect to a Delft-FEWS PI REST service.
+
+    Pass the service root as `url`. By default the constructor probes
+    `timezoneid` and infers TLS verification from the URL scheme. Set
+    `validate_endpoint=False` to skip the probe or pass `ssl_verify` to select
+    verification explicitly. If `auth` is omitted, the OAuth2 environment
+    configuration is used when present.
     """
 
     def __init__(
         self,
-        url,
-        logger=None,
-        ssl_verify=None,
+        url: str,
+        logger: logging.Logger | logging.LoggerAdapter | None = None,
+        ssl_verify: bool | str | None = None,
         validate_endpoint: bool = True,
         auth: Auth | None = None,
         cert: str | tuple[str, str] | None = None,
-    ):
+    ) -> None:
         self.document_format = "PI_JSON"
-        self.logger = logger
         self.timer = Timer(logger)
         self.cert = cert
         if validate_endpoint:
@@ -57,192 +64,134 @@ class Api:
                 url += "/"
             self.url = url
             verify = url.startswith("https")
-        # set ssl_verify
-        if ssl_verify is None:
-            self.ssl_verify = verify
-        else:
-            self.ssl_verify = ssl_verify
-
-        # set logger
-        if logger is None:
-            self.logger = LOGGER
-        else:
-            self.logger = logger
-
-        # without auth, the FEWSPY_OAUTH2_* environment variables may configure it (see oauth2_from_env)
+        self.ssl_verify = verify if ssl_verify is None else ssl_verify
+        self.logger = LOGGER if logger is None else logger
         self.auth = auth if auth is not None else oauth2_from_env()
 
-    def _request_headers(self) -> dict | None:
+    def _request_headers(self) -> dict[str, str] | None:
         if self.auth is None:
             return None
         return self.auth.get_headers() or None
 
-    def __kwargs(self, url_post_fix: str, kwargs: dict) -> dict:
-        kwargs = {
-            **kwargs,
-            "url": f"{self.url}{url_post_fix}",
+    def _request_options(self, operation: str) -> _RequestOptions:
+        return {
+            "url": f"{self.url}{operation}",
             "verify": self.ssl_verify,
             "cert": self.cert,
             "logger": self.logger,
             "http_headers": self._request_headers(),
         }
-        kwargs.pop("self")
-        kwargs.pop("parallel", None)
-        return kwargs
 
-    def get_parameters(self, filter_id=None):
+    def get_filters(self, filter_id: str | None = None) -> list[dict[str, Any]]:
+        """Get the PI JSON filter tree as a list of dictionaries.
+
+        Pass a FEWS filter ID to select a subtree. A missing filter list or a
+        non-200 response returns an empty list. Invalid JSON raises a decode error.
         """
-        Get FEWS qualifiers as a pandas DataFrame
-
-        Args:
-            filter_id (str): the FEWS id of the filter to pass as request parameter
-
-        Returns
-        -------
-            df (pandas.DataFrame): Pandas dataframe with index "id" and columns
-            "name" and "group_id".
-
-        """
-        kwargs = self.__kwargs(url_post_fix="parameters", kwargs=locals())
-        result = get_parameters(**kwargs)
-
-        return result
-
-    def get_filters(self, filter_id=None):
-        """
-        Get FEWS qualifiers as a pandas DataFrame
-
-        Args:
-            E.g. http://localhost:8080/FewsWebServices/rest/fewspiservice/v1/qualifiers
-            filter_id (str): the FEWS id of the filter to pass as request parameter
-
-        Returns
-        -------
-            df (pandas.DataFrame): Pandas dataframe with index "id" and columns
-            "name" and "group_id".
-
-        """
-        kwargs = self.__kwargs(url_post_fix="filters", kwargs=locals())
-        result = get_filters(**kwargs)
-
-        return result
+        return get_filters(filter_id=filter_id, **self._request_options("filters"))
 
     def get_locations(
         self,
-        filter_id=None,
-        attributes=[],  # noqa: B006 - Preserve the existing read-only API default.
-        remove_duplicates=False,
+        filter_id: str | None = None,
+        attributes: list[str] = [],  # noqa: B006 - Preserve the existing read-only API default.
+        remove_duplicates: bool = False,
         document_format: Literal["PI_JSON", "GEO_JSON"] = "GEO_JSON",
-    ):
+    ) -> GeoDataFrame | None:
+        """Get locations indexed by `location_id`, optionally within a filter.
+
+        Select `"GEO_JSON"` (default) or `"PI_JSON"`. Pass attribute IDs to
+        include them as columns. Set `remove_duplicates=True` to keep the first
+        row for each location ID.
+
+        A non-200 response returns `None`. A successful response with no
+        location records can raise an error during frame construction.
         """
-        Get FEWS locations as a GeoPandas GeoDataFrame
+        return get_locations(
+            filter_id=filter_id,
+            attributes=attributes,
+            remove_duplicates=remove_duplicates,
+            document_format=document_format,
+            **self._request_options("locations"),
+        )
 
-        Args:
-            filter_id (str): the FEWS id of the filter to pass as request parameter
-            attributes (list): if not empty, the location attributes to include as columns in the GeoDataFrame.
-            remove_duplicates (bool): if True, duplicated location_ids are removed. Default = False
-            document_format (Literal["PI_JSON", "GEO_JSON"]): request document format to return. Supports "GEO_JSON" and "PI_JSON". Defaults to "GEO_JSON".
+    def get_parameters(self, filter_id: str | None = None) -> pd.DataFrame:
+        """Get a DataFrame of FEWS parameters indexed by `id`.
 
-        Returns
-        -------
-            gdf (geopandas.GeoDataFrame): GeoDataFrame with index "location_id".
-
+        Pass a FEWS filter ID to restrict the result. A missing parameter list
+        or a non-200 response returns an empty frame. An explicit empty list
+        raises `KeyError` because it has no `uses_datum` column.
         """
-        kwargs = self.__kwargs(url_post_fix="locations", kwargs=locals())
-        result = get_locations(**kwargs)
-
-        return result
+        return get_parameters(filter_id=filter_id, **self._request_options("parameters"))
 
     def get_qualifiers(self) -> pd.DataFrame:
+        """Get qualifiers indexed by `id` with `name` and `group_id` columns.
+
+        An empty qualifier list or a non-200 response returns an empty frame.
+        Invalid XML raises a parse error.
         """
-        Get FEWS qualifiers as Pandas DataFrame
+        return get_qualifiers(**self._request_options("qualifiers"))
 
-        Returns
-        -------
-            df (pandas.DataFrame): Pandas dataframe with index "id" and columns
-            "name" and "group_id".
+    def get_timezone_id(self) -> str:
+        """Get the time-zone ID as returned by FEWS, for example `"GMT+01:00"`.
 
+        An empty HTTP 200 body returns an empty string. A non-200 response
+        raises `UnboundLocalError` after logging the response.
         """
-        url = f"{self.url}qualifiers"
-        result = get_qualifiers(
-            url,
-            verify=self.ssl_verify,
-            cert=self.cert,
-            logger=self.logger,
-            http_headers=self._request_headers(),
-        )
-        return result
-
-    def get_timezone_id(self):
-        """
-        Get FEWS timezone_id
-
-        Returns
-        -------
-            str: timezone id FEWS API is running on
-
-        """
-        url = f"{self.url}timezoneid"
-        result = get_timezone_id(
-            url,
-            verify=self.ssl_verify,
-            cert=self.cert,
-            logger=self.logger,
-            http_headers=self._request_headers(),
-        )
-        return result
+        return get_timezone_id(**self._request_options("timezoneid"))
 
     def get_time_series(
         self,
-        filter_id,
-        location_ids=None,
-        start_time=None,
-        end_time=None,
-        parameter_ids=None,
-        qualifier_ids=None,
-        thinning=None,
-        only_headers=False,
-        omit_missing=True,
-        show_statistics=False,
-        parallel=False,
+        filter_id: str | None,
+        location_ids: str | list[str] | None = None,
+        start_time: datetime | None = None,
+        end_time: datetime | None = None,
+        parameter_ids: str | list[str] | None = None,
+        qualifier_ids: str | list[str] | None = None,
+        thinning: int | None = None,
+        only_headers: bool = False,
+        omit_missing: bool = True,
+        show_statistics: bool = False,
+        parallel: bool = False,
         document_format: str = "PI_JSON",
         series_key: SeriesKey | str = SeriesKey.LOCATION_PARAMETER,
-    ):
-        """
-        Get FEWS qualifiers as a pandas DataFrame
+    ) -> TimeSeriesSet:
+        """Get selected FEWS series, including headers and any returned events.
 
-        Args:
-            filter_id (str): the FEWS id of the filter to pass as request parameter
-            location_ids (list): list with FEWS location ids to extract timeseries from. Defaults to None.
-            parameter_ids (list): list with FEWS parameter ids to extract timeseries from. Defaults to None.
-            qualifier_ids (list): list with FEWS qualifier ids to extract timeseries from. Defaults to None.
-            start_time (datetime.datetime): datetime-object with start datetime to use in request. Defaults to None.
-            end_time (datetime.datetime): datetime-object with end datetime to use in request. Defaults to None.
-            thinning (int): integer value for thinning parameter to use in request. Defaults to None.
-            only_headers (bool): if True, only headers will be returned. Defaults to False.
-            omit_missing (bool): if True, no missings values will be returned. Defaults to True.
-            show_statistics (bool): if True, time series statistics will be included in header. Defaults to False.
-            document_format (str): request document format to return. Defaults to PI_JSON.
-            series_key: "location_parameter" (default) or "header"; header mode
-                preserves all series returned by asynchronous requests.
-            parallel (bool): if True, timeseries are requested by the asynchronous wrapper. Defaults to False
+        Specify an ID or a list of IDs for locations, parameters and qualifiers.
+        Use `None` to omit a selection. Supply `start_time` and `end_time` in
+        UTC and `thinning` in milliseconds per pixel. Set `only_headers=True`
+        for headers alone and `show_statistics=True` for available PI header
+        statistics. FEWS omits missing values by default.
 
-        Returns
-        -------
-            df (pandas.DataFrame): Pandas dataframe with index "id" and columns
-            "name" and "group_id".
+        PI JSON is the default format. PI XML and PI NetCDF use serial
+        requests. Parallel PI JSON requests split by location and parameter
+        and send the same qualifier selection with each request. An explicit
+        empty ID list schedules no parallel requests.
 
+        The result retains every returned series, including distinct qualifier
+        headers. `series_key` is used when reading PI NetCDF. To choose
+        DataFrame keys, pass it to `TimeSeriesSet.to_df()` separately.
+
+        HTTP failures are logged and contribute no series. Headers with no
+        events remain in the set. Serial transport and decode errors propagate.
         """
         series_key = SeriesKey(series_key)
-        kwargs = self.__kwargs(url_post_fix="timeseries", kwargs=locals())
-        if (self.document_format != "PI_JSON") and parallel:
-            self.logger.warning("Wont run parallel, as this is only supported for documentFromat PI_JSON")
+        if parallel and (document_format != "PI_JSON" or self.document_format != "PI_JSON"):
+            self.logger.warning("Parallel retrieval is only supported for PI_JSON")
             parallel = False
-        if parallel:
-            kwargs.pop("only_headers")
-            kwargs.pop("show_statistics")
-            result = get_time_series_async(**kwargs)
-        else:
-            result = get_time_series(**kwargs)
-
-        return result
+        retrieve = get_time_series_async if parallel else get_time_series
+        return retrieve(
+            filter_id=filter_id,
+            location_ids=location_ids,
+            start_time=start_time,
+            end_time=end_time,
+            parameter_ids=parameter_ids,
+            qualifier_ids=qualifier_ids,
+            thinning=thinning,
+            only_headers=only_headers,
+            omit_missing=omit_missing,
+            show_statistics=show_statistics,
+            document_format=document_format,
+            series_key=series_key,
+            **self._request_options("timeseries"),
+        )
