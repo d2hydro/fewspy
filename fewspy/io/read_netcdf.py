@@ -3,6 +3,7 @@ import os
 import tempfile
 import warnings
 import zipfile
+from dataclasses import replace
 from io import BytesIO
 from pathlib import Path
 
@@ -20,8 +21,9 @@ def _parse_time(time_var):
 
 
 def _get_time_step(time_index):
-    # time delta
     deltas = time_index.to_series().diff().dropna()
+    if deltas.empty:
+        return {}
     first_delta = deltas.iloc[0]
     equidistant = (deltas == first_delta).all()
     if equidistant:
@@ -31,12 +33,32 @@ def _get_time_step(time_index):
 
 
 def _parse_locations(stations_var):
-    station_id_var = stations_var[:]
-
+    stations = stations_var[:]
+    if stations.ndim == 1:
+        decoded = [value.decode("utf-8") if isinstance(value, bytes) else value for value in stations]
+        return [value.strip() if isinstance(value, str) else "" for value in decoded]
     return [
-        "".join([c.decode("utf-8") if isinstance(c, bytes) else "" for c in row]).strip().replace("\x00", "")
-        for row in station_id_var
+        b"".join(char for char in row if isinstance(char, bytes)).decode("utf-8").replace("\x00", "").strip()
+        for row in stations
     ]
+
+
+def _read_station_metadata(ds, station_count):
+    """Read optional names and coordinates in FEWS station order."""
+    variables = ds.variables
+    names = variables.get("station_names")
+    station_names = (
+        [name or None for name in _parse_locations(names)]
+        if names is not None and names.dimensions[:1] == ("stations",)
+        else [None] * station_count
+    )
+    metadata = [{"station_name": name} for name in station_names]
+    for field in ("x", "y", "lat", "lon", "z"):
+        variable = variables.get(field)
+        if variable is not None and variable.dimensions == ("stations",):
+            for station, value in zip(metadata, variable[:].tolist(), strict=True):
+                station[field] = value
+    return metadata
 
 
 def _get_parameter_id(ds):
@@ -88,9 +110,9 @@ def read_netcdf(
         nc_file (Path): path to the NetCDF file
         series_key: "location_parameter" (default) or "header". Header mode
             requires stored fewspy metadata and restores headers without overrides.
-        time_series_type (str | None, optional): type for timeseries header. Defaults to None.
-        Note (!) specifying time_series_type is advised. If you don't data will be interpreted as instantaneous
-        module_instance_id (str | None, optional): ModuleInstanceId for timeseries header. Defaults to None.
+        time_series_type: Override the PI header type in location_parameter mode.
+            When neither the file nor the caller supplies it, use instantaneous.
+        module_instance_id: Override the module instance in location_parameter mode.
 
     Returns
     -------
@@ -100,71 +122,65 @@ def read_netcdf(
     if series_key == SeriesKey.HEADER:
         with Dataset(nc_file, mode="r") as ds:
             return _read_header_dataset(ds)
-    if time_series_type is None:
-        warnings.warn(
-            "time_series_type is None; defaulting to 'instantaneous'. "
-            "Pass time_series_type explicitly to avoid this warning.",
-            UserWarning,
-            stacklevel=2,
-        )
-        time_series_type = "instantaneous"
+    overrides = {}
+    if time_series_type is not None:
+        overrides["type"] = time_series_type
+    if module_instance_id is not None:
+        overrides["module_instance_id"] = module_instance_id
 
-    # Read file
+    time_series_set = TimeSeriesSet(time_zone=0.0)
     with Dataset(nc_file, mode="r") as ds:
-        # init TimeSeriesSet
-        time_series_set = TimeSeriesSet(time_zone=0.0)
-
-        # Get time-index for events
+        if getattr(ds, "fewspy_series_key", None) == SeriesKey.HEADER.value:
+            raise ValueError("Read this NetCDF file with series_key='header'")
         time_index = _parse_time(ds.variables["time"])
-        time_step = _get_time_step(time_index)
-        start_date = time_index[0].to_pydatetime()
-        end_date = time_index[-1].to_pydatetime()
-
-        # Get Locations
         location_ids = _parse_locations(ds.variables["station_id"])
-        location_names = _parse_locations(ds.variables["station_names"])
-
-        # Get coordinates
-        x = list(ds.variables["x"][:].data)
-        y = list(ds.variables["y"][:].data)
-        lat = list(ds.variables["lat"][:].data)
-        lon = list(ds.variables["lon"][:].data)
-        z_fill = ds.variables["z"]._FillValue
-        z = [None if i == z_fill else float(i) for i in ds.variables["z"][:].data]
-
-        # Get Parameters
-        parameter_ids = _get_parameter_id(ds)
-
-        # Populate TimeSeries
-        for parameter_id in parameter_ids:
+        station_metadata = None
+        for parameter_id in _get_parameter_id(ds):
             var = ds.variables[parameter_id]
-            miss_val = float(var._FillValue)
-            for i in range(len(location_ids)):
-                # define header
-                header = Header(
-                    type=time_series_type,
-                    module_instance_id=module_instance_id,
-                    location_id=location_ids[i],
-                    parameter_id=parameter_id,
-                    time_step=time_step,
-                    start_date=start_date,
-                    end_date=end_date,
-                    x=float(x[i]),
-                    y=float(y[i]),
-                    lat=float(lat[i]),
-                    lon=float(lon[i]),
-                    units=var.units,
-                    station_name=location_names[i],
-                    z=z[i],
-                    qualifier_id=None,
-                    miss_val=miss_val,
-                )
-
-                # define events
+            stored_headers = getattr(var, "fewspy_headers", None)
+            if stored_headers is not None:
+                # The writer records headers in station order, including repeated IDs.
+                headers = [Header.from_json(header) for header in json.loads(stored_headers)]
+                if len(headers) != len(location_ids):
+                    raise ValueError(f"NetCDF header count for {parameter_id} does not match stations")
+                if overrides:
+                    headers = [replace(header, **overrides) for header in headers]
+            elif len(time_index):
+                if station_metadata is None:
+                    station_metadata = _read_station_metadata(ds, len(location_ids))
+                    time_fields = {
+                        "time_step": _get_time_step(time_index),
+                        "start_date": time_index[0].to_pydatetime(),
+                        "end_date": time_index[-1].to_pydatetime(),
+                    }
+                    if time_series_type is None:
+                        warnings.warn(
+                            "time_series_type is None; defaulting to 'instantaneous'. "
+                            "Pass time_series_type explicitly to avoid this warning.",
+                            UserWarning,
+                            stacklevel=2,
+                        )
+                units = getattr(var, "units", None)
+                miss_val = float(getattr(var, "_FillValue", float("nan")))
+                headers = [
+                    Header(
+                        type="instantaneous" if time_series_type is None else time_series_type,
+                        module_instance_id=module_instance_id,
+                        location_id=location_id,
+                        parameter_id=parameter_id,
+                        units=units,
+                        miss_val=miss_val,
+                        **time_fields,
+                        **metadata,
+                    )
+                    for location_id, metadata in zip(location_ids, station_metadata, strict=True)
+                ]
+            else:
+                # A legacy file without timestamps has no dates for an inferred header.
+                continue
+            for i, header in enumerate(headers):
                 data = {"value": pd.to_numeric(var[:, i].data, downcast="float")}
                 events = pd.DataFrame(data=data, index=time_index)
-
-                # append to TimeSeriesSet
                 time_series_set.time_series.append(TimeSeries(header=header, events=events))
 
     return time_series_set

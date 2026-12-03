@@ -10,6 +10,19 @@ See also: https://publicwiki.deltares.nl/display/FEWSDOC/Delft-Fews+Published+In
 The default remains `series_key="location_parameter"`: two DataFrame column
 levels, existing selection behavior, and one NetCDF file named `{parameter_id}.nc`.
 
+`fewspy.read_netcdf(path)` reads default-mode files, including older exports
+with only station IDs, times, and values. Missing station names, coordinates,
+and units are returned as `None`. When the file supplies no PI header type,
+the reader warns and uses `instantaneous`. Pass `time_series_type` or
+`module_instance_id` to set those header fields explicitly.
+
+`TimeSeriesSet.to_netcdf(out_dir)` saves the original FEWS headers in station
+order on the parameter variable. It also writes available station names and
+coordinates as NetCDF variables and sets the parameter's `units` attribute
+when all stations share the same units. `TimeSeriesCache` continues to read and
+select values in both series key modes. Measurement values remain numeric
+when their units describe a duration or an offset from a reference date.
+
 All `series_key` arguments also accept the string enum `SeriesKey`, available
 from `fewspy` and `fewspy.time_series`:
 
@@ -144,7 +157,8 @@ later, on their first read rather than at construction or refresh. A successful
 refresh can therefore be followed by a content error when a new file is read;
 that read raises instead of returning partial data or falling back to an old
 generation. `common_time_axis` still opens and decodes all files on demand,
-and is recomputed after successful refresh.
+and is recomputed after successful refresh. It decodes the time coordinate
+independently of the measurement units.
 
 Concurrent cache reads and `refresh_if_changed()` are supported within a
 process. Native NetCDF access is serialized across cache instances. Each read

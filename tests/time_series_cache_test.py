@@ -140,12 +140,14 @@ def test_different_axes_overlapping_identities_and_float64(tmp_path):
 def test_scaled_values_and_alternative_dimensions(tmp_path, alternative):
     manifest = make_manifest(tmp_path)
     with Dataset(manifest.files[0].path, "a") as ds:
+        ds.variables["value"].units = "months since 2000-01-01"
         ds.variables["value"].scale_factor = 0.5
         ds.variables["value"].add_offset = 10.0
     if alternative:
         with Dataset(manifest.files[1].path, "a") as ds:
             # The original reader accepts this shape, despite the nonstandard name.
             ds.renameDimension("stations", "series")
+            ds.variables["value"].units = "months since 2000-01-01"
     with TimeSeriesCache(manifest) as cache:
         assert_exact(
             cache.get_time_series("filter", "P", "2024-01-01", "2024-01-01", ["A"], "header"),
