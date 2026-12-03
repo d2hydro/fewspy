@@ -23,6 +23,8 @@ RequestKey = tuple[str, str, tuple[tuple[str, tuple[str, ...]], ...]]
 
 def request_key(method: str, target: str) -> RequestKey:
     parts = urlsplit(target)
+    if not parts.query:
+        return method, parts.path, ()
     query = parse_qs(parts.query, keep_blank_values=True, strict_parsing=True, errors="strict", max_num_fields=100)
     return method, parts.path, tuple(sorted((name, tuple(values)) for name, values in query.items()))
 
