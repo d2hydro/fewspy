@@ -1,0 +1,280 @@
+# Hydrobase reference requests for the Fewspy integration tests.
+# From a NEW, empty capture directory, run:
+#   curl --config /path/to/fewspy/tests/hydrobase/requests.curl
+# Each GET writes the HTTP headers and original body to separate files.
+# Record UTC capture time and SHA-256 checksums alongside the files.
+# HTTP 4xx/5xx are part of the reference. Review data rights before publishing.
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# timezone-probe
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/timezoneid"
+output = "timezone-probe.body"
+dump-header = "timezone-probe.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# timezone
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/timezoneid?documentFormat=PI_JSON"
+output = "timezone.body"
+dump-header = "timezone.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# filters
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/filters?documentFormat=PI_JSON"
+output = "filters.body"
+dump-header = "filters.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# parameters
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/parameters?documentFormat=PI_JSON"
+output = "parameters.body"
+dump-header = "parameters.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# qualifiers
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/qualifiers"
+output = "qualifiers.body"
+dump-header = "qualifiers.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# locations-PI_JSON
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/locations?documentFormat=PI_JSON&showAttributes=True"
+output = "locations-PI_JSON.body"
+dump-header = "locations-PI_JSON.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# locations-GEO_JSON
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/locations?documentFormat=GEO_JSON&showAttributes=True"
+output = "locations-GEO_JSON.body"
+dump-header = "locations-GEO_JSON.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# timeseries-PI_JSON
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/timeseries?filterId=WDB_OW_KGM&locationIds=NL34.HL.KGM156.HWZ1&locationIds=NL34.HL.KGM156.LWZ1&parameterIds=Q%20%5Bm3%2Fs%5D%20%5BNVT%5D%20%5BOW%5D&parameterIds=WATHTE%20%5Bm%5D%20%5BNAP%5D%20%5BOW%5D&startTime=2022-05-01T00%3A00%3A00Z&endTime=2022-05-05T00%3A00%3A00Z&onlyHeaders=False&omitMissing=True&showStatistics=False&documentFormat=PI_JSON"
+output = "timeseries-PI_JSON.body"
+dump-header = "timeseries-PI_JSON.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# timeseries-PI_XML
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/timeseries?filterId=WDB_OW_KGM&locationIds=NL34.HL.KGM156.HWZ1&locationIds=NL34.HL.KGM156.LWZ1&parameterIds=Q%20%5Bm3%2Fs%5D%20%5BNVT%5D%20%5BOW%5D&parameterIds=WATHTE%20%5Bm%5D%20%5BNAP%5D%20%5BOW%5D&startTime=2022-05-01T00%3A00%3A00Z&endTime=2022-05-05T00%3A00%3A00Z&onlyHeaders=False&omitMissing=True&showStatistics=False&documentFormat=PI_XML"
+output = "timeseries-PI_XML.body"
+dump-header = "timeseries-PI_XML.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# timeseries-PI_NETCDF
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/timeseries?filterId=WDB_OW_KGM&locationIds=NL34.HL.KGM156.HWZ1&locationIds=NL34.HL.KGM156.LWZ1&parameterIds=Q%20%5Bm3%2Fs%5D%20%5BNVT%5D%20%5BOW%5D&parameterIds=WATHTE%20%5Bm%5D%20%5BNAP%5D%20%5BOW%5D&startTime=2022-05-01T00%3A00%3A00Z&endTime=2022-05-05T00%3A00%3A00Z&onlyHeaders=False&omitMissing=True&showStatistics=False&documentFormat=PI_NETCDF"
+output = "timeseries-PI_NETCDF.body"
+dump-header = "timeseries-PI_NETCDF.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# timeseries-part-1-1
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/timeseries?filterId=WDB_OW_KGM&locationIds=NL34.HL.KGM156.HWZ1&parameterIds=Q%20%5Bm3%2Fs%5D%20%5BNVT%5D%20%5BOW%5D&startTime=2022-05-01T00%3A00%3A00Z&endTime=2022-05-05T00%3A00%3A00Z&qualifierIds=productie&documentFormat=PI_JSON&omitMissing=True"
+output = "timeseries-part-1-1.body"
+dump-header = "timeseries-part-1-1.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# timeseries-part-1-2
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/timeseries?filterId=WDB_OW_KGM&locationIds=NL34.HL.KGM156.HWZ1&parameterIds=WATHTE%20%5Bm%5D%20%5BNAP%5D%20%5BOW%5D&startTime=2022-05-01T00%3A00%3A00Z&endTime=2022-05-05T00%3A00%3A00Z&qualifierIds=productie&documentFormat=PI_JSON&omitMissing=True"
+output = "timeseries-part-1-2.body"
+dump-header = "timeseries-part-1-2.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# timeseries-part-2-1
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/timeseries?filterId=WDB_OW_KGM&locationIds=NL34.HL.KGM156.LWZ1&parameterIds=Q%20%5Bm3%2Fs%5D%20%5BNVT%5D%20%5BOW%5D&startTime=2022-05-01T00%3A00%3A00Z&endTime=2022-05-05T00%3A00%3A00Z&qualifierIds=productie&documentFormat=PI_JSON&omitMissing=True"
+output = "timeseries-part-2-1.body"
+dump-header = "timeseries-part-2-1.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# timeseries-part-2-2
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/timeseries?filterId=WDB_OW_KGM&locationIds=NL34.HL.KGM156.LWZ1&parameterIds=WATHTE%20%5Bm%5D%20%5BNAP%5D%20%5BOW%5D&startTime=2022-05-01T00%3A00%3A00Z&endTime=2022-05-05T00%3A00%3A00Z&qualifierIds=productie&documentFormat=PI_JSON&omitMissing=True"
+output = "timeseries-part-2-2.body"
+dump-header = "timeseries-part-2-2.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# timezone-filtered
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/timezoneid?documentFormat=PI_JSON&filterId=WDB_OW_KGM"
+output = "timezone-filtered.body"
+dump-header = "timezone-filtered.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# filters-filtered
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/filters?documentFormat=PI_JSON&filterId=WDB_OW_KGM"
+output = "filters-filtered.body"
+dump-header = "filters-filtered.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# parameters-filtered
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/parameters?documentFormat=PI_JSON&filterId=WDB_OW_KGM"
+output = "parameters-filtered.body"
+dump-header = "parameters-filtered.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# locations-PI_JSON-filtered
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/locations?documentFormat=PI_JSON&showAttributes=True&filterId=WDB_OW_KGM"
+output = "locations-PI_JSON-filtered.body"
+dump-header = "locations-PI_JSON-filtered.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# locations-GEO_JSON-filtered
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/locations?documentFormat=GEO_JSON&showAttributes=True&filterId=WDB_OW_KGM"
+output = "locations-GEO_JSON-filtered.body"
+dump-header = "locations-GEO_JSON-filtered.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# timeseries-headers
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/timeseries?filterId=WDB_OW_KGM&locationIds=NL34.HL.KGM156.HWZ1&locationIds=NL34.HL.KGM156.LWZ1&parameterIds=Q%20%5Bm3%2Fs%5D%20%5BNVT%5D%20%5BOW%5D&parameterIds=WATHTE%20%5Bm%5D%20%5BNAP%5D%20%5BOW%5D&startTime=2022-05-01T00%3A00%3A00Z&endTime=2022-05-05T00%3A00%3A00Z&onlyHeaders=True&omitMissing=True&showStatistics=False&documentFormat=PI_JSON"
+output = "timeseries-headers.body"
+dump-header = "timeseries-headers.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# timeseries-statistics
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/timeseries?filterId=WDB_OW_KGM&locationIds=NL34.HL.KGM156.HWZ1&locationIds=NL34.HL.KGM156.LWZ1&parameterIds=Q%20%5Bm3%2Fs%5D%20%5BNVT%5D%20%5BOW%5D&parameterIds=WATHTE%20%5Bm%5D%20%5BNAP%5D%20%5BOW%5D&startTime=2022-05-01T00%3A00%3A00Z&endTime=2022-05-05T00%3A00%3A00Z&onlyHeaders=False&omitMissing=True&showStatistics=True&documentFormat=PI_JSON"
+output = "timeseries-statistics.body"
+dump-header = "timeseries-statistics.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# timeseries-with-missing
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/timeseries?filterId=WDB_OW_KGM&locationIds=NL34.HL.KGM156.HWZ1&locationIds=NL34.HL.KGM156.LWZ1&parameterIds=Q%20%5Bm3%2Fs%5D%20%5BNVT%5D%20%5BOW%5D&parameterIds=WATHTE%20%5Bm%5D%20%5BNAP%5D%20%5BOW%5D&startTime=2022-05-01T00%3A00%3A00Z&endTime=2022-05-05T00%3A00%3A00Z&onlyHeaders=False&omitMissing=False&showStatistics=False&documentFormat=PI_JSON"
+output = "timeseries-with-missing.body"
+dump-header = "timeseries-with-missing.headers"
+
+next
+silent
+show-error
+connect-timeout = 10
+max-time = 90
+header = "Accept-Encoding: identity"
+write-out = "%{filename_effective} %{http_code} %{size_download}\n"
+# timeseries-thinning
+url = "https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/timeseries?filterId=WDB_OW_KGM&locationIds=NL34.HL.KGM156.HWZ1&locationIds=NL34.HL.KGM156.LWZ1&parameterIds=Q%20%5Bm3%2Fs%5D%20%5BNVT%5D%20%5BOW%5D&parameterIds=WATHTE%20%5Bm%5D%20%5BNAP%5D%20%5BOW%5D&startTime=2022-05-01T00%3A00%3A00Z&endTime=2022-05-05T00%3A00%3A00Z&onlyHeaders=False&omitMissing=True&showStatistics=False&documentFormat=PI_JSON&thinning=2"
+output = "timeseries-thinning.body"
+dump-header = "timeseries-thinning.headers"
