@@ -39,10 +39,14 @@ are deliberately not changed as part of adopting linting.
 
 ## Hydrobase integration tests
 
-Run `pixi run tests` for the offline suite. It exercises the local HTTP
-server and Python client with synthetic responses in regular CI and release
-checks. To include the assertions against real Hydrobase reference data, use a
-local recording:
+Run `pixi run tests` for the offline suite. Regular CI and release checks
+exercise all six public FEWS operations through `fewspy.Api` and a local
+HTTP server. The synthetic responses cover filters, parameters, qualifiers,
+the time zone, locations in PI JSON and GeoJSON, and time series in PI JSON
+and PI XML. The PI JSON tests cover serial and parallel retrieval.
+
+To include the assertions against real Hydrobase reference data, use a local
+recording:
 
 ```console
 pixi run pytest tests --hydrobase-snapshot .tmp/hydrobase-current
