@@ -86,6 +86,39 @@ jobs:
         working-directory: ${{ runner.temp }}
         run: python -m pytest -m "not integration" "$GITHUB_WORKSPACE/tests"
 
+  pr-checks:
+    name: Fewspy PR checks
+    if: ${{ always() && github.event_name == 'pull_request' && !github.event.pull_request.draft }}
+    needs: [test-cov, package-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check coverage and package results
+        env:
+          COVERAGE_RESULT: ${{ needs.test-cov.result }}
+          PACKAGE_RESULT: ${{ needs.package-tests.result }}
+        run: |
+          if [[ "$COVERAGE_RESULT" != success || "$PACKAGE_RESULT" != success ]]; then
+            echo "::error::Coverage and all package checks must pass."
+            exit 1
+          fi
+
+      - uses: actions/checkout@v7
+        if: github.head_ref == 'automation/weekly-pixi-lock' && github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check that the automated PR changes only pixi.lock
+        if: github.head_ref == 'automation/weekly-pixi-lock' && github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [[ "$(git diff --name-only --no-renames "$BASE_SHA"...HEAD)" != pixi.lock ]]; then
+            echo "::error::The weekly lockfile PR must change only pixi.lock."
+            exit 1
+          fi
+
   live-fews-tests:
     name: Live FEWS integration tests
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.live_fews }}

@@ -29,6 +29,34 @@ use a local HTTP emulator for the six public `Api` operations and skip cases
 that need a Hydrobase recording or live credentials. To run just the emulator
 tests, use `pixi run pytest tests/hydrobase_replay_test.py`.
 
+## Check current dependencies
+
+**Weekly dependency check** resolves a fresh Pixi lockfile for `main` every
+Monday at 08:15 Amsterdam time. Windows and Linux use that same lockfile to
+install clean environments and run lint, the offline tests, and the package
+build. Download the `pixi-lock` artifact from the run, including when a check
+fails after resolution.
+
+To run it manually, open **Actions → Weekly dependency check → Run workflow**
+and select `main`.
+
+After both platforms pass, a changed lockfile goes into a PR from
+`automation/weekly-pixi-lock`. Later runs update the same PR. GitHub squashes
+the PR after the required checks and reviews pass.
+
+### Configure automatic lockfile updates
+
+Install a GitHub App for this repository with **Contents** and **Pull requests**
+set to **Read and write**. Store its client ID in the Actions variable
+`PIXI_LOCK_APP_CLIENT_ID` and its private key in the Actions secret
+`PIXI_LOCK_APP_PRIVATE_KEY`.
+
+Enable **Allow auto-merge** and **Allow squash merging** in the repository
+settings. In an active ruleset for `main`, require the GitHub Actions checks
+**Fewspy PR checks** and **Build MkDocs**, and require branches to be up to
+date before merging. Apply the ruleset to the App as well. Existing review
+requirements also apply to the lockfile PR.
+
 ## Run live Hydrobase checks
 
 These checks use the public [Hydrobase PI REST service](https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/timezoneid)
