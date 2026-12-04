@@ -14,6 +14,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: weekly-dependency-check
+  cancel-in-progress: false
+
 jobs:
   resolve:
     name: Generate Pixi lockfile
@@ -86,3 +90,95 @@ jobs:
 
       - name: Build distributions
         run: pixi run --locked build
+
+  update-lockfile:
+    name: Open or update the lockfile PR
+    if: github.ref == 'refs/heads/main'
+    needs: [resolve, check]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: main
+          persist-credentials: false
+
+      - name: Download verified lockfile
+        uses: actions/download-artifact@v8
+        with:
+          name: pixi-lock
+
+      - name: Check for a lockfile change on the tested revision
+        id: candidate
+        env:
+          TESTED_SHA: ${{ needs.resolve.outputs.source_sha }}
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$TESTED_SHA" ]]; then
+            echo "::error::main advanced during the check. Run the workflow again."
+            exit 1
+          fi
+          changed_files=$(git diff --name-only --no-renames)
+          if [[ -z "$changed_files" ]]; then
+            exit 0
+          fi
+          if [[ "$changed_files" != pixi.lock ]]; then
+            echo "::error::The tested artifact must change only pixi.lock."
+            exit 1
+          fi
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Create a GitHub App token
+        if: steps.candidate.outputs.changed == 'true'
+        id: app
+        uses: actions/create-github-app-token@v3
+        with:
+          client-id: ${{ vars.PIXI_LOCK_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PIXI_LOCK_APP_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Verify the repository's merge requirements
+        if: steps.candidate.outputs.changed == 'true'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: |
+          merge_enabled=$(gh api "repos/$GITHUB_REPOSITORY" --jq '.allow_auto_merge and .allow_squash_merge')
+          if [[ "$merge_enabled" != true ]]; then
+            echo "::error::Enable auto-merge and squash merging in the repository settings."
+            exit 1
+          fi
+
+          checks_required=$(gh api "repos/$GITHUB_REPOSITORY/rules/branches/main" --jq '
+            [
+              .[]
+              | select(.type == "required_status_checks" and .parameters.strict_required_status_checks_policy)
+              | .parameters.required_status_checks[].context
+            ]
+            | (index("Fewspy PR checks") != null and index("Build MkDocs") != null)
+          ')
+          if [[ "$checks_required" != true ]]; then
+            echo "::error::Require Fewspy PR checks and Build MkDocs in an active ruleset with up-to-date branches."
+            exit 1
+          fi
+
+      - name: Open or update the lockfile PR
+        if: steps.candidate.outputs.changed == 'true'
+        id: lock-pr
+        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8
+        with:
+          token: ${{ steps.app.outputs.token }}
+          base: main
+          branch: automation/weekly-pixi-lock
+          add-paths: pixi.lock
+          commit-message: Refresh Pixi lockfile
+          title: Refresh Pixi lockfile
+          body: Pixi resolved this lockfile from main and passed lint, the offline tests, and the package build on Windows and Linux.
+          delete-branch: true
+
+      - name: Enable squash auto-merge
+        if: steps.lock-pr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          PR_NUMBER: ${{ steps.lock-pr.outputs.pull-request-number }}
+          PR_HEAD_SHA: ${{ steps.lock-pr.outputs.pull-request-head-sha }}
+        run: |
+          gh pr merge "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --auto --squash --match-head-commit "$PR_HEAD_SHA"
