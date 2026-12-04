@@ -1,4 +1,4 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import config
 import pandas as pd
@@ -90,8 +90,8 @@ def test_fews_metadata(fews_service, monkeypatch):
 
 
 def utc_date(value):
-    date = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    return date.astimezone(timezone.utc) if date.tzinfo else date
+    date = datetime.fromisoformat(value)
+    return date.astimezone(UTC) if date.tzinfo else date
 
 
 @pytest.mark.fews_service

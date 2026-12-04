@@ -3,7 +3,7 @@ import json
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from hashlib import sha256
 from http.client import HTTPSConnection, parse_headers
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -150,7 +150,7 @@ def record(directory: Path) -> None:
                 "id": name,
                 "method": "GET",
                 "url": FEWS_API_URL + target,
-                "recordedUtc": datetime.now(timezone.utc).isoformat(),
+                "recordedUtc": datetime.now(UTC).isoformat(),
                 "status": incoming.status,
                 "bytes": len(body),
                 "sha256": sha256(body).hexdigest(),

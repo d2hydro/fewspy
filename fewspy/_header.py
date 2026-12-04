@@ -7,7 +7,7 @@ import json
 import warnings
 from dataclasses import asdict
 from datetime import datetime
-from enum import Enum
+from enum import StrEnum
 from typing import Literal
 
 from pydantic import ConfigDict
@@ -31,14 +31,11 @@ HEADER_KEY_FIELDS = [
 ]
 
 
-class SeriesKey(str, Enum):
+class SeriesKey(StrEnum):
     """Fields used to identify a FEWS time series."""
 
     LOCATION_PARAMETER = "location_parameter"
     HEADER = "header"
-
-    def __str__(self) -> str:
-        return self.value
 
 
 def canonical_json(value):
