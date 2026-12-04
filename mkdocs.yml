@@ -1,6 +1,10 @@
 site_name: fewspy documentation
 site_url: https://d2hydro.github.io/fewspy/
 repo_url: https://github.com/d2hydro/fewspy
+hooks:
+  - scripts/docs.py
+watch:
+  - README.md
 theme:
   name: "material"
   language: en
