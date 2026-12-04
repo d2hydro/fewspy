@@ -127,6 +127,11 @@ refresh leaves the prior generation usable. Publish immutable directories
 with atomic manifest updates and keep files available until all readers of
 that generation finish.
 
+`Manifest.atomic_write` stores paths relative to the manifest's folder, so a
+cache can be copied to another folder or platform. `Manifest.from_file` resolves
+each file under the manifest's folder, whether the stored paths are relative or
+absolute, and whether they use Windows or POSIX separators.
+
 ## Types and file I/O
 
 ::: fewspy.TimeSeriesSet
