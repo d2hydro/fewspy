@@ -1,22 +1,17 @@
 import asyncio
 import logging
 import ssl
-import sys
 from datetime import datetime
 from itertools import product
 
 import aiohttp
+import nest_asyncio2
 
 from fewspy.time_series import SeriesKey, TimeSeriesSet
 from fewspy.utils.transformations import parameters_to_fews
 from fewspy.wrappers._request import resolve_headers
 
-if sys.version_info >= (3, 14):
-    import nest_asyncio2 as nest_asyncio
-else:
-    import nest_asyncio
-
-nest_asyncio.apply()
+nest_asyncio2.apply()
 
 LOGGER = logging.getLogger(__name__)
 

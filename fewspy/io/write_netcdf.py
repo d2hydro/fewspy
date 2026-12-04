@@ -1,6 +1,6 @@
 import json
 import shutil
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import quote
 
@@ -13,7 +13,7 @@ from fewspy._header import HEADER_KEY_FIELDS, Header, SeriesKey, canonical_json
 
 def _datetimeindex_to_nc_time(idx: pd.DatetimeIndex, units="seconds since 1970-01-01 00:00:00 UTC"):
     # netCDF4.date2num expects naive datetimes + units/tz in string;
-    py_dt = [d.to_pydatetime().replace(tzinfo=timezone.utc).replace(tzinfo=None) for d in idx]
+    py_dt = [d.to_pydatetime().replace(tzinfo=UTC).replace(tzinfo=None) for d in idx]
     return date2num(py_dt, units=units), units
 
 
@@ -278,7 +278,7 @@ def write_netcdf(
             # Globale attributen (CF-vriendelijk)
             nc.Conventions = "CF-1.6"
             nc.featureType = "timeSeries"
-            nc.history = f"Created {datetime.now(timezone.utc).isoformat()}Z"
+            nc.history = f"Created {datetime.now(UTC).isoformat()}Z"
             nc.parameter_id = parameter_id
             for key, value in global_attributes.items():
                 setattr(nc, key, value)

@@ -18,8 +18,8 @@ series = api.get_time_series(
     location_ids=os.environ["FEWSPY_FEWS_LOCATION_ID"],
     parameter_ids=os.environ["FEWSPY_FEWS_PARAMETER_ID"],
     qualifier_ids=os.getenv("FEWSPY_FEWS_QUALIFIER_ID") or None,
-    start_time=datetime.fromisoformat(os.environ["FEWSPY_FEWS_START_TIME"].replace("Z", "+00:00")),
-    end_time=datetime.fromisoformat(os.environ["FEWSPY_FEWS_END_TIME"].replace("Z", "+00:00")),
+    start_time=datetime.fromisoformat(os.environ["FEWSPY_FEWS_START_TIME"]),
+    end_time=datetime.fromisoformat(os.environ["FEWSPY_FEWS_END_TIME"]),
 )
 
 if series.empty:

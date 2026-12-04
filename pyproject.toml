@@ -11,19 +11,18 @@ authors = [
 ]
 license = { text = "MIT" }
 
-requires-python = ">=3.10,<3.15"
+requires-python = ">=3.11,<3.16"
 classifiers = [
-    "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
     "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
 ]
 dependencies = [
     "aiohttp",
     "lxml",
-    "nest-asyncio; python_version < '3.14'",
-    "nest-asyncio2>=1.7.2; python_version >= '3.14'",
+    "nest-asyncio2>=1.7.2",
     "numpy",
     "pandas",
     "pyarrow",
@@ -43,7 +42,7 @@ dynamic = ["version"]
 tests = ["pytest"]
 
 [tool.ruff]
-target-version = "py310"
+target-version = "py311"
 line-length = 120
 extend-exclude = [".pixi", ".tmp"]
 

@@ -18,6 +18,8 @@ The [FEWS API](https://publicwiki.deltares.nl/display/FEWSDOC/FEWS+PI+REST+Web+S
 
 ## Development
 
+- Support all maintained stable Python versions where dependencies permit. Drop versions at end of life and add new releases once compatibility is verified.
+- Keep Python version constraints, package classifiers, CI test matrices and lint targets aligned.
 - Test public API behaviour independently of live FEWS services.
 - Update documentation and tests when public behaviour changes.
 - Run `pixi run lint` and relevant tests before submitting changes.
