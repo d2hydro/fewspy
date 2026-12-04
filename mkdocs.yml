@@ -1,19 +1,30 @@
 site_name: fewspy documentation
-site_url: https://d2hydro.github.io/fewspy
+site_url: https://d2hydro.github.io/fewspy/
+repo_url: https://github.com/d2hydro/fewspy
 theme:
   name: "material"
   language: en
   logo: icons/logo/globe_only.png
   favicon: icons/logo/favicon.png
-  highlightjs: true
-  palette: 
+  palette:
     primary: blue
 
 plugins:
   - search
-  - mkdocstrings
-  - mkdocs-jupyter
-  
+  - mkdocstrings:
+      handlers:
+        python:
+          paths: [.]
+          options:
+            allow_inspection: false
+            show_root_heading: true
+  - mkdocs-jupyter:
+      execute: false
+
+validation:
+  links:
+    anchors: warn
+
 extra:
   social:
     - icon: fontawesome/brands/github-alt
@@ -21,12 +32,13 @@ extra:
 nav:
     - Home: index.md
     - Installation: manuals/installation.md
-    - Get started: manuals/get_started.ipynb
-    - Contribute: manuals/contribute.md
-    - Code Reference:
-        - Api: reference/api.md
-        - Wrappers: reference/wrappers.md
-        - TimeSeries: reference/timeseries.md
+    - Authentication: manuals/authentication.md
     - Tutorials:
-        - Installation: tutorials/installation_tutorial.md
- 
+        - Getting started: manuals/get_started.ipynb
+    - API reference:
+        - API client and authentication: reference/api.md
+        - Time series: reference/timeseries.md
+        - Request wrappers: reference/wrappers.md
+    - Contribute: manuals/contribute.md
+not_in_nav: |
+  tutorials/installation_tutorial.md
