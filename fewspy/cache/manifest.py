@@ -3,7 +3,7 @@ import hashlib
 import json
 import os
 import shutil
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 from pydantic import BaseModel, field_validator
 
@@ -111,17 +111,21 @@ class Manifest(BaseModel):
             return manifest
 
     def update_filepaths(self, filepath: Path):
-        """Update filepath, cache_dirs and files paths to a new filepath location."""
+        """Update filepath, cache_dirs and files paths to a new filepath location.
+
+        Stored paths are parsed as Windows paths, which split on both separators, so a manifest
+        written on Windows or POSIX, with absolute or relative paths, reads on either platform.
+        """
         # Update manifest filepath
         self.filepath = filepath
 
         # Update cache_dirs to new parent directory
         parent = filepath.parent
-        self.cache_dirs = [parent.joinpath(d.name) for d in self.cache_dirs]
+        self.cache_dirs = [parent.joinpath(PureWindowsPath(d).name) for d in self.cache_dirs]
 
         # Update files paths to new parent directory
         for file_entry in self.files:
-            filter_id, nc_file = file_entry.path.parts[-2:]
+            filter_id, nc_file = PureWindowsPath(file_entry.path).parts[-2:]
             file_entry.path = self.current_cache_dir.joinpath(filter_id, nc_file)
 
     def validate_files(self):
@@ -193,6 +197,22 @@ class Manifest(BaseModel):
 
         self.cache_dirs = sorted(self.cache_dirs, reverse=True)[: self.max_cache_count]
 
+    def _portable_json_data(self) -> dict:
+        """JSON data with paths relative to the manifest's folder, in POSIX form.
+
+        Relative paths keep a cache readable after it is copied to another folder or platform.
+        Paths are compared as absolute paths, so a relative manifest filepath and absolute file paths mix.
+        Raises ValueError for a cache dir or file outside the manifest's folder, which `from_file` could
+        not find.
+        """
+        parent = self.filepath.absolute().parent
+        data = self.model_dump(mode="json")
+        data["filepath"] = self.filepath.name
+        data["cache_dirs"] = [d.absolute().relative_to(parent).as_posix() for d in self.cache_dirs]
+        for entry, entry_data in zip(self.files, data["files"], strict=True):
+            entry_data["path"] = entry.path.absolute().relative_to(parent).as_posix()
+        return data
+
     def atomic_write(self, filepath: Path, clean_old_caches: bool = True):
         """Atomic replacement of (an existing) manifest file
 
@@ -213,9 +233,12 @@ class Manifest(BaseModel):
         # make sure we have a clean cache_dirs list
         self.update_cache_dirs()
 
+        # build data before the tmp file exists, so a rejected path leaves no file behind
+        data = self._portable_json_data()
+
         # atomic write data
         with tmp_filepath.open("w", encoding="utf-8") as f:
-            f.write(self.model_dump_json(indent=2))
+            json.dump(data, f, indent=2)
             f.flush()  # Python to kernel
             os.fsync(f.fileno())  # Ensure data is written to disk
         tmp_filepath.replace(filepath)  # atomic replace

@@ -1,4 +1,6 @@
+import json
 from datetime import datetime
+from pathlib import Path
 
 import pytest
 from pydantic import ValidationError
@@ -70,3 +72,47 @@ def test_manifest_roundtrip_and_entry_lookup(manifest):
         restored.get_entry("other_filter", "level")
     with pytest.raises(ValueError, match="No entry found"):
         restored.get_entry("filter", "other_parameter")
+
+
+@pytest.mark.parametrize(
+    "root",
+    [r"d:\fews\time_series", "/srv/fews/time_series"],
+    ids=["windows", "posix"],
+)
+def test_manifest_reads_absolute_paths_of_either_platform(manifest, root):
+    """A manifest copied from a server holds that server's absolute paths."""
+    sep = "\\" if "\\" in root else "/"
+    data = json.loads(manifest.model_dump_json())
+    data["cache_dirs"] = [sep.join([root, manifest.current_cache])]
+    data["files"][0]["path"] = sep.join([root, manifest.current_cache, "filter", "level.nc"])
+    manifest.filepath.write_text(json.dumps(data), encoding="utf-8")
+
+    restored = Manifest.from_file(manifest.filepath)
+    restored.validate_files()
+    assert restored.files == manifest.files
+    assert restored.cache_dirs == [manifest.current_cache_dir]
+
+
+@pytest.mark.parametrize("relative_filepath", [False, True], ids=["absolute", "relative"])
+def test_manifest_writes_paths_relative_to_its_folder(manifest, tmp_path, monkeypatch, relative_filepath):
+    """The file entries hold absolute paths; the manifest's filepath may be relative to the working directory."""
+    filepath = manifest.filepath
+    if relative_filepath:
+        monkeypatch.chdir(tmp_path)
+        filepath = Path(filepath.name)
+    manifest.atomic_write(filepath, clean_old_caches=False)
+    data = json.loads(filepath.read_text(encoding="utf-8"))
+    assert data["filepath"] == "manifest.json"
+    assert data["cache_dirs"] == ["20260101T000000"]
+    assert data["files"][0]["path"] == "20260101T000000/filter/level.nc"
+
+
+def test_manifest_rejects_a_file_outside_its_folder(manifest, tmp_path):
+    outside = tmp_path / "elsewhere.nc"
+    outside.write_bytes(b"x")
+    manifest.files = [FieldEndtry.from_file(outside)]
+    filepath = tmp_path / "cache" / "manifest.json"
+    filepath.parent.mkdir()
+    with pytest.raises(ValueError, match=r"elsewhere\.nc"):
+        manifest.atomic_write(filepath, clean_old_caches=False)
+    assert list(filepath.parent.glob("*.json")) == []
