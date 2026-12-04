@@ -6,6 +6,7 @@ import os
 import time
 from collections.abc import Mapping
 from typing import Protocol
+from urllib.parse import quote_plus
 
 import requests
 from requests.auth import HTTPBasicAuth
@@ -89,7 +90,9 @@ class OAuth2ClientCredentialsAuth:
         response = requests.post(
             self.token_url,
             data=token_data,
-            auth=HTTPBasicAuth(self.client_id, self.client_secret),
+            # RFC 6749 section 2.3.1: form-encode both values before Basic auth,
+            # otherwise the server decodes a "+" in the secret as a space.
+            auth=HTTPBasicAuth(quote_plus(self.client_id), quote_plus(self.client_secret)),
             cert=self.cert,
             verify=self.verify,
             timeout=self.timeout,
