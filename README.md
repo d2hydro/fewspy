@@ -23,3 +23,11 @@ print([item["id"] for item in filters])
 [Tutorials](https://d2hydro.github.io/fewspy/manuals/get_started/) ·
 [API reference](https://d2hydro.github.io/fewspy/reference/api/) ·
 [Contributing](https://d2hydro.github.io/fewspy/manuals/contribute/)
+
+## Contributors
+
+Fewspy is maintained by [D2Hydro](https://d2hydro.nl/), with active
+contributions from [Hoogheemraadschap Hollands Noorderkwartier](https://www.hhnk.nl/)
+and BKGIS.
+
+Together, we continue to improve open-source access to Delft-FEWS data.
