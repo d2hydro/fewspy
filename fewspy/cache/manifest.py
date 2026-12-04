@@ -201,15 +201,16 @@ class Manifest(BaseModel):
         """JSON data with paths relative to the manifest's folder, in POSIX form.
 
         Relative paths keep a cache readable after it is copied to another folder or platform.
-        Raises ValueError for a cache dir or file outside the manifest's folder (one absolute while the
-        manifest's filepath is relative counts), which `from_file` could not find.
+        Paths are compared as absolute paths, so a relative manifest filepath and absolute file paths mix.
+        Raises ValueError for a cache dir or file outside the manifest's folder, which `from_file` could
+        not find.
         """
-        parent = self.filepath.parent
+        parent = self.filepath.absolute().parent
         data = self.model_dump(mode="json")
         data["filepath"] = self.filepath.name
-        data["cache_dirs"] = [d.relative_to(parent).as_posix() for d in self.cache_dirs]
+        data["cache_dirs"] = [d.absolute().relative_to(parent).as_posix() for d in self.cache_dirs]
         for entry, entry_data in zip(self.files, data["files"], strict=True):
-            entry_data["path"] = entry.path.relative_to(parent).as_posix()
+            entry_data["path"] = entry.path.absolute().relative_to(parent).as_posix()
         return data
 
     def atomic_write(self, filepath: Path, clean_old_caches: bool = True):
