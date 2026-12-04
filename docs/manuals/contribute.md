@@ -29,6 +29,17 @@ use a local HTTP emulator for the six public `Api` operations and skip cases
 that need a Hydrobase recording or live credentials. To run just the emulator
 tests, use `pixi run pytest tests/hydrobase_replay_test.py`.
 
+## Check current dependencies
+
+**Weekly dependency check** resolves a fresh Pixi lockfile for `main` every
+Monday at 08:15 Amsterdam time. Windows and Linux use that same lockfile to
+install clean environments and run lint, the offline tests, and the package
+build. Download the `pixi-lock` artifact from the run, including when a check
+fails after resolution.
+
+To run it manually, open **Actions → Weekly dependency check → Run workflow**
+and select `main`.
+
 ## Run live Hydrobase checks
 
 These checks use the public [Hydrobase PI REST service](https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/timezoneid)
