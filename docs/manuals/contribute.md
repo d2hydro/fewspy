@@ -110,6 +110,11 @@ For the focused OAuth2 and temporary bearer-token integration tests, run
 
 ## Build the documentation
 
+Edit the root `README.md` to update the introduction shared by GitHub, PyPI
+and the documentation homepage. MkDocs reads it directly as `index.md` during
+build and serve; no copy in `docs/` is needed. README links use absolute URLs
+so they also work on PyPI.
+
 In an activated Python virtual environment, install the documentation
 dependencies and run the same strict build as GitHub Actions.
 
