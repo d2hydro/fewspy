@@ -11,6 +11,8 @@ Fewspy is a Python client for the [Delft-FEWS PI REST Web Service](https://fewsd
 
 ## Installation
 
+Use Python 3.11–3.15 with the current release.
+
 ```console
 python -m pip install fewspy
 ```
