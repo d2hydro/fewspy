@@ -28,7 +28,7 @@ jobs:
         id: site
         if: github.event_name == 'push'
         run: echo "home_sha256=$(sha256sum site/index.html | cut -d ' ' -f 1)" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-pages-artifact@v4
+      - uses: actions/upload-pages-artifact@v5
         if: github.event_name == 'push'
         with:
           path: site
