@@ -9,3 +9,6 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    # A release taken over by an attacker is mostly found within days
+    cooldown:
+      default-days: 7
