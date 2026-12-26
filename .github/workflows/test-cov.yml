@@ -16,6 +16,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PIP_UPLOADED_PRIOR_TO: P7D
+
 jobs:
   test-cov:
     if: ${{ !inputs.live_fews && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || !github.event.pull_request.draft) }}
@@ -34,7 +37,7 @@ jobs:
 
       - name: Run tests with coverage
         run: >-
-          pixi run --environment default pytest -m "not integration"
+          pixi run --locked --environment default pytest -m "not integration"
           --cov=fewspy --cov-report=term-missing --cov-report=xml:coverage.xml
 
       - name: Upload coverage to Codecov
@@ -65,12 +68,16 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
 
-      - name: Install package in a clean environment
+      - name: Create a clean environment
         shell: bash
         run: |
           python -m venv "$RUNNER_TEMP/package-venv"
           echo "$RUNNER_TEMP/package-venv/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/package-venv/bin/python" -m pip install --upgrade pip
+
+      - name: Install pinned pip and verify the seven-day cutoff
+        run: |
+          python -m pip --isolated install --require-hashes -r requirements-pip.txt
+          python scripts/check_pip_cutoff.py
 
       - name: Constrain declared minimum Pydantic version
         if: ${{ matrix.dependencies == 'minimum-pydantic' }}

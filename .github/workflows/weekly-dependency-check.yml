@@ -10,9 +10,13 @@ on:
     branches: [main]
     paths:
       - .github/workflows/weekly-dependency-check.yml
+      - scripts/check_pip_cutoff.py
 
 permissions:
   contents: read
+
+env:
+  PIP_UPLOADED_PRIOR_TO: P7D
 
 concurrency:
   group: weekly-dependency-check
@@ -28,7 +32,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         id: checkout
         with:
-          ref: main
+          ref: ${{ github.event_name == 'pull_request' && github.sha || 'main' }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -81,6 +85,9 @@ jobs:
 
       - name: Install locked environment
         run: pixi install --locked
+
+      - name: Verify the seven-day pip cutoff
+        run: pixi run --locked python scripts/check_pip_cutoff.py --build
 
       - name: Run lint
         run: pixi run --locked lint
