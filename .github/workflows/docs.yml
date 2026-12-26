@@ -47,7 +47,7 @@ jobs:
     concurrency:
       group: github-pages
     steps:
-      - uses: actions/deploy-pages@v4
+      - uses: actions/deploy-pages@v5
         id: deployment
       - name: Verify the published home page
         env:
