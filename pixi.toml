@@ -2,6 +2,8 @@
 name = "fewspy"
 description = "A Python API for the Deltares FEWS PI REST Web Service"
 channels = ["conda-forge"]
+# A release taken over by an attacker is mostly found within days, so a new lock takes none younger
+exclude-newer = "7d"
 platforms = ["win-64", "linux-64"]
 readme = "README.md"
 license = "MIT"
