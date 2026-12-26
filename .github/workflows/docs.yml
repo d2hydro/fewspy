@@ -9,6 +9,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PIP_UPLOADED_PRIOR_TO: P7D
+
 jobs:
   build:
     name: Build MkDocs
@@ -22,6 +25,10 @@ jobs:
           python-version: "3.13"
           cache: pip
           cache-dependency-path: requirements-docs.txt
+      - name: Install pinned pip and verify the seven-day cutoff
+        run: |
+          python -m pip --isolated install --require-hashes -r requirements-pip.txt
+          python scripts/check_pip_cutoff.py
       - run: python -m pip install -r requirements-docs.txt
       - run: python -m mkdocs build --strict
       - name: Record built home page checksum

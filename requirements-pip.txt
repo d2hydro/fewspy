@@ -1,0 +1,2 @@
+# Bootstrap pip before enabling PIP_UPLOADED_PRIOR_TO in CI.
+pip==26.3.1 --hash=sha256:5a08f47025d7d2502ca1434017098ba9ad26ab253cbfde8065aa4accc0d22afb
