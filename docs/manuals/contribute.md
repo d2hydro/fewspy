@@ -57,6 +57,27 @@ settings. In an active ruleset for `main`, require the GitHub Actions checks
 date before merging. Apply the ruleset to the App as well. Existing review
 requirements also apply to the lockfile PR.
 
+## Maintain the conda-forge package
+
+[Issue #65](https://github.com/d2hydro/fewspy/issues/65) tracks the first
+conda-forge release. Submit the initial recipe to
+[staged-recipes](https://conda-forge.org/docs/maintainer/adding_pkgs/) from
+an authorized fork. Once accepted, maintain the recipe in the
+conda-forge feedstock.
+
+Fewspy releases continue to go to PyPI. The
+[conda-forge version bot](https://conda-forge.org/docs/maintainer/updating_pkgs/#how-does-regro-cf-autotick-bot-create-automatic-version-updates)
+opens feedstock pull requests when it detects new PyPI source distributions.
+Check the source hash, Python bounds and runtime dependencies against the
+release, then merge when the feedstock checks pass. Conda-forge builds and
+publishes the package from the feedstock.
+
+For the first release, try `pixi add fewspy` in a clean Pixi project with
+conda-forge configured and `conda install -c conda-forge fewspy` in a clean
+Conda environment on Windows and Linux. Confirm the installed version and run
+the feedstock's offline smoke test before adding the install commands and
+version badge to the shared README and installation guide.
+
 ## Run live Hydrobase checks
 
 These checks use the public [Hydrobase PI REST service](https://www.hydrobase.nl/fews/nzv/FewsWebServices/rest/fewspiservice/v1/timezoneid)
